@@ -2,10 +2,12 @@
 modal_vllm imports via its stand-in, tools/box_speed.py imports, and serve_impl accepts every key of the plan.
   AWSQ_SNAP=<snapshot dir> PLAN=plans/X.json modal run tests/modal_awsq_box_check.py"""
 import json, os, modal
-SNAP, PLAN = os.environ["AWSQ_SNAP"], os.environ["PLAN"]
+SNAP, PLAN = os.environ.get("AWSQ_SNAP", ""), os.environ.get("PLAN", "")  # re-imported in the container without them
 img = (modal.Image.from_registry("vllm/vllm-openai:v0.34.0@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1")
        .entrypoint([]).run_commands("[ -e /usr/bin/python ] || ln -s $(command -v python3) /usr/bin/python")
-       .add_local_dir(SNAP, "/work/ours", copy=True))
+       )
+if SNAP:
+    img = img.add_local_dir(SNAP, "/work/ours", copy=True)
 app = modal.App("clone-push-kvx-speed-awsq-check", image=img)
 
 
