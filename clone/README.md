@@ -10,6 +10,8 @@ This repo rebuilds, from public material only, the method that OneTriangle (YC S
 
 ## Status against the target's claims (2026-11-19)
 
+> **UNVERIFIED.** The speedups in this table are our own runs (ours vs native vLLM, mostly single runs) placed next to OneTriangle's published claims. They have not been through a fair-comparison check (same session, interleaved repeats, strongest baseline, paired quality gate, second-seat re-derivation). Do not quote them as wins.
+
 | OneTriangle claim | Our clone, measured |
 |---|---|
 | ~8.4x TTFT for Qwen3 1.7B -> 32B at 32K (7.34 s -> 0.87 s, H100, HF native baseline) | HF+FA2 on B200: 5.12 s -> 0.83 s (6.2x). Inside vLLM 0.34 on H200 against native vLLM on the same GPU: 5.16 s -> 1.02 s (**5.1x**); 3.6x at 4K |
@@ -27,7 +29,9 @@ This repo rebuilds, from public material only, the method that OneTriangle (YC S
 ## Scoreboard: every OneTriangle number vs ours
 
 <!-- SCOREBOARD:BEGIN -->
-**OneTriangle Tier 1: 24 / 45 beaten** (tied 3, behind 7, on quality hold 5, blocked 3, open 3): the 9 homepage peak speedups, their measured end-to-end TTFT points, and the 15 rows of their benchmark bundle. Only Tier 1 is the goal.
+> **UNVERIFIED.** Every number below compares our measurement with a number OneTriangle *published*. That is not a fair comparison: different rigs and sessions, their side not run by us, no paired quality gate. These rows are a progress tracker only; do not quote them as wins. The only fair comparison is the head-to-head against OneTriangle's own public release on the same GPU in the same session (Qwen3-1.7B -> Qwen3-8B, 1x H100 SXM5, 16K prompts, c=1): TTFT 0.272 s vs theirs 0.383 s, verified from raw evidence by a second seat. Its status under the current fairness rule is the results registry's, not this page's.
+
+**OneTriangle Tier 1 (UNVERIFIED, vs their published numbers): 24 / 45 beaten** (tied 3, behind 7, on quality hold 5, blocked 3, open 3): the 9 homepage peak speedups, their measured end-to-end TTFT points, and the 15 rows of their benchmark bundle. Only Tier 1 is the goal.
 
 | id | pair | metric | context / benchmark | theirs | ours | owner | status |
 |---|---|---|---|---|---|---|---|
