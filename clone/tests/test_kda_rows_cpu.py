@@ -120,3 +120,20 @@ def test_q_tail_too_short_fails_closed():
     l = _kda(m)[0]
     with pytest.raises(ValueError):
         K.layer_state(m.layers[l].self_attn, {**taps[l], "q": taps[l]["q"][-1:]})
+
+
+@pytest.mark.parametrize("P", [37, 39])  # 3-token and 1-token continuations (1 < kernel - 1 exercises the short-tail branch)
+def test_short_continuation_reads_the_carried_conv_state(P):
+    """With strong decay a long second chunk washes out its first K-1 tokens, so only a short one shows whether the
+    k/v conv of the continuation really reads the carried conv tail."""
+    m = _tiny(1)
+    ids = torch.randint(1, 101, (1, 40))
+    out1, t1 = _forward_taps(m, ids[:, :P])
+    out2, t2 = _forward_taps(m, ids[:, P:], cache=out1.past_key_values)
+    for l in _kda(m):
+        attn = m.layers[l].self_attn
+        a = K.layer_state(attn, t1[l])
+        b = K.layer_state(attn, t2[l], conv=a["conv"], S=a["S"])
+        conv, S = _native(out2.past_key_values, l)
+        assert torch.allclose(b["conv"], conv[:, -b["conv"].shape[1]:].float(), atol=1e-6), l
+        assert _close(b["S"], S), (l, (b["S"] - S).abs().max())
