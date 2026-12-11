@@ -8,6 +8,13 @@ from test_hybrid_cpu import _record_taps, _tiny_glm
 pytest.importorskip("transformers.models.glm_moe_dsa")
 
 
+def _indexer_keys(lay):
+    """Indexer key cache [T, D]: `indexer_keys` on older transformers, `compressed_states["indexer"]` on 5.2x."""
+    if hasattr(lay, "indexer_keys"):
+        return lay.indexer_keys[0]
+    return lay.compressed_states["indexer"][0]
+
+
 def _native(dec, ids):
     _, cache = dec.forward(ids, keep=1)
     return cache
@@ -28,7 +35,7 @@ def test_rows_match_hf_latent_and_indexer_cache():
         R = dec.layers[l].self_attn.kv_lora_rank
         assert torch.allclose(r["mla"][:, :R], k_pass, atol=1e-5), l
         assert torch.allclose(r["mla"][:, R:], k_rot, atol=1e-5), l
-        assert torch.allclose(r["idx"], lay.indexer_keys[0], atol=1e-5), l
+        assert torch.allclose(r["idx"], _indexer_keys(lay), atol=1e-5), l
         # pairs layout is the in-place interleaved rotation of the same values
         assert torch.allclose(G.hf_to_pairs(r["mla"][:, R:]), pairs[l]["mla"][:, R:], atol=1e-6)
         assert torch.allclose(G.pairs_to_hf(pairs[l]["mla"][:, R:]), r["mla"][:, R:], atol=1e-6)
