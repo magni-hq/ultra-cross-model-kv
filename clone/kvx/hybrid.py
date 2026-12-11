@@ -14,6 +14,7 @@ gated delta rule), so the cache is exactly "mapped quantities in, target cache s
 kept; the continuation (or a native tail) runs on it. The prefix pass through the target is an eval device: a
 serving kernel computes the same cache from the mapped taps without the target's MLPs.
 """
+import inspect
 import math
 
 import torch
@@ -32,6 +33,11 @@ class Dec:
         cfg = model.config
         self.cfg = getattr(cfg, "text_config", None) or cfg
         self.layers = list(self.text.layers)
+        try:
+            params = inspect.signature(self.text.forward).parameters
+            self._cache_kw = "cache" if ("cache" in params and "past_key_values" not in params) else "past_key_values"
+        except (TypeError, ValueError):
+            self._cache_kw = "past_key_values"
 
     @property
     def device0(self):  # device of the input embeddings (multi-GPU device_map: where features are gathered)
@@ -39,7 +45,7 @@ class Dec:
 
     @torch.no_grad()
     def forward(self, ids, cache=None, keep=0, use_cache=True):
-        out = self.text(input_ids=ids, past_key_values=cache, use_cache=use_cache)
+        out = self.text(input_ids=ids, **{self._cache_kw: cache}, use_cache=use_cache)
         h = out.last_hidden_state
         if keep:
             h = h[:, -keep:]

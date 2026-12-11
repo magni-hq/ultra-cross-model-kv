@@ -1,5 +1,7 @@
 """CPU oracle: KDA cache (conv + recurrent state) built from tap outputs (kvx.kda_rows) == what HF caches natively
 for a tiny GLM-5.3-Flash-shaped hybrid (KDA + MLA/DSA layers)."""
+import inspect
+
 import pytest
 import torch
 
@@ -37,6 +39,11 @@ def _kda(m):
     return [i for i, t in enumerate(m.config.layer_types) if t == "linear_attention"]
 
 
+def _cache_kw(m):
+    params = inspect.signature(m.forward).parameters
+    return "cache" if ("cache" in params and "past_key_values" not in params) else "past_key_values"
+
+
 def _forward_taps(m, ids, cache=None):
     got, hooks = {}, []
     for l in _kda(m):
@@ -46,7 +53,7 @@ def _forward_taps(m, ids, cache=None):
             hooks.append(mod.register_forward_hook(
                 lambda _m, _i, o, l=l, name=name: got.setdefault(l, {}).__setitem__(name, o[0].detach().clone())))
     try:
-        out = m(ids, past_key_values=cache, use_cache=True)
+        out = m(ids, **{_cache_kw(m): cache}, use_cache=True)
     finally:
         for h in hooks:
             h.remove()
@@ -105,7 +112,7 @@ def test_injected_state_reproduces_native_continuation_and_wrong_taps_do_not():
             lay = cache.layers[l]
             lay.conv_states[0][0, :, -st["conv"].shape[1]:] = st["conv"].to(lay.conv_states[0].dtype)
             lay.recurrent_states[0][0] = st["S"].to(lay.recurrent_states[0].dtype)
-        return m(ids[:, P:], past_key_values=cache, use_cache=True).last_hidden_state
+        return m(ids[:, P:], **{_cache_kw(m): cache}, use_cache=True).last_hidden_state
 
     good = cont(lambda d: d)
     assert _close(good, ref, 1e-4), (good - ref).abs().max()
