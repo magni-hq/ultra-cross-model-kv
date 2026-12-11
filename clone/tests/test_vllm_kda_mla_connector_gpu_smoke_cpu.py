@@ -256,3 +256,156 @@ def test_conv_channel_last_stride_enforced():
             cache_indices=torch.tensor([0], dtype=torch.int32),
             has_initial_state=torch.tensor([True], dtype=torch.bool),
         )
+
+
+def test_run_smoke_enforces_pinned_vllm_version(monkeypatch):
+    """run_smoke must fail closed when installed vllm.__version__ != expected_vllm_version (or pin is empty)."""
+    fake_vllm = types.ModuleType("vllm")
+    fake_vllm.__version__ = "0.99.0-wrong"
+    monkeypatch.setitem(sys.modules, "vllm", fake_vllm)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda _idx: "Fake-GPU")
+    monkeypatch.setattr(C, "_HAS_VLLM", True)
+
+    res_wrong = S.run_smoke(allow_cpu_stub=False, expected_vllm_version=S.PINNED_VLLM_VERSION)
+    assert res_wrong["pass"] is False
+    assert res_wrong["status"] == "FAIL"
+    assert res_wrong["mode"] == "gpu_vllm"
+    assert res_wrong["vllm_version"] == "0.99.0-wrong"
+    assert res_wrong["expected_vllm_version"] == S.PINNED_VLLM_VERSION
+    assert res_wrong["vllm_version_match"] is False
+    assert "vllm_version mismatch" in res_wrong["error"]
+
+    res_empty = S.run_smoke(allow_cpu_stub=False, expected_vllm_version="")
+    assert res_empty["pass"] is False
+    assert res_empty["status"] == "FAIL"
+    assert "non-empty" in res_empty["error"]
+
+    # Matching version passes the pin guard and reaches ops resolution
+    fake_vllm.__version__ = S.PINNED_VLLM_VERSION
+    seen: dict[str, bool] = {"resolved": False}
+
+    def _sentinel_ops(*, allow_cpu_stub: bool = False):
+        seen["resolved"] = True
+        raise RuntimeError("sentinel-after-version-check")
+
+    monkeypatch.setattr(S, "_resolve_vllm_ops", _sentinel_ops)
+    res_match = S.run_smoke(allow_cpu_stub=False, expected_vllm_version=S.PINNED_VLLM_VERSION)
+    assert seen["resolved"] is True
+    assert res_match["vllm_version"] == S.PINNED_VLLM_VERSION
+    assert res_match["vllm_version_match"] is True
+    assert "sentinel-after-version-check" in res_match["error"]
+
+
+@pytest.mark.parametrize(
+    ("perturb_key", "metric_name"),
+    [
+        ("mla", "mla_max_abs"),
+        ("idx", "idx_max_abs"),
+        ("kpool_tail", "tail_max_abs"),
+    ],
+)
+def test_mla_dsa_kpool_tolerance_enforced(monkeypatch, perturb_key: str, metric_name: str):
+    """Inject a 1e-3 error into ONLY the targeted MLA/DSA metric so 1e-5 -> 1e9 mutants are individually killed."""
+    orig = C.mla_rows_from_taps
+    calls = {"n": 0}
+
+    def _perturbed(*args, **kwargs):
+        out = orig(*args, **kwargs)
+        calls["n"] += 1
+        # Call 1 computes ref over full T=13; worker chunks are calls 2, 3, 4 (6, 6, 1 tokens).
+        # For kpool_tail, perturb ONLY the final unfinished tail (call 4: no full idx groups emitted)
+        # so carried intermediate tails do not leak into idx_max_abs.
+        should_perturb = calls["n"] >= 2 and perturb_key in out and out[perturb_key].numel() > 0
+        if perturb_key == "kpool_tail":
+            should_perturb = should_perturb and out["idx"].shape[0] == 0
+        if should_perturb:
+            out = dict(out)
+            out[perturb_key] = out[perturb_key] + 1e-3
+        return out
+
+    monkeypatch.setattr(C, "mla_rows_from_taps", _perturbed)
+    res = S.run_check_cuda_mla_dsa_kpool(device=torch.device("cpu"), allow_cpu_stub=True)
+    assert res["pass"] is False
+    assert 5e-4 <= res[metric_name] <= 2e-3
+    # Ensure every non-target metric stayed clean so only the target tolerance guard can catch this failure
+    for other in ("mla_max_abs", "idx_max_abs", "tail_max_abs"):
+        if other != metric_name:
+            assert res[other] <= S.TOL_MLA_ABS
+    assert res["idx_sentinel_max"] == 0.0
+    assert res["tail_pad_max"] == 0.0
+    assert res["untouched_mla_max"] == 0.0
+
+
+def test_kda_kernel_tolerance_enforced():
+    """Inject a 1e-2 error into chunk_kda so relaxing TOL_FP32 (e.g. 2e-3 -> 1e9) is killed on CPU."""
+    ops = S._resolve_vllm_ops(allow_cpu_stub=True)
+    orig_chunk = ops["chunk_kda"]
+
+    def _perturbed_chunk(*args, **kwargs):
+        o, st = orig_chunk(*args, **kwargs)
+        return o + 1e-2, st
+
+    bad_ops = dict(ops, chunk_kda=_perturbed_chunk)
+    res = S.run_check_cuda_kda_kernels(ops=bad_ops, device=torch.device("cpu"), allow_cpu_stub=True)
+    assert res["pass"] is False
+
+
+def test_verify_done_gate_requires_gpu_vllm_and_pin(tmp_path: Path):
+    """DONE consumers must reject cpu_stub PASS artifacts and accept only pinned gpu_vllm PASS artifacts."""
+    stub_path = tmp_path / "stub.DONE.json"
+    assert S.main(["--allow-cpu-stub", "--out", str(stub_path)]) == 0
+    # cpu_stub PASS must be REJECTED by --verify-done
+    assert S.main(["--verify-done", str(stub_path)]) == 1
+    stub_payload = json.loads(stub_path.read_text(encoding="utf-8"))
+    ok_stub, errs_stub = S.verify_done_payload(stub_payload)
+    assert ok_stub is False
+    assert any("gpu_vllm" in e for e in errs_stub)
+
+    # Construct a valid gpu_vllm DONE artifact matching PINNED_VLLM_VERSION
+    valid = dict(stub_payload)
+    valid.update(
+        {
+            "status": "PASS",
+            "pass": True,
+            "mode": "gpu_vllm",
+            "cuda_available": True,
+            "connector_has_vllm": True,
+            "expected_vllm_version": S.PINNED_VLLM_VERSION,
+            "vllm_version": S.PINNED_VLLM_VERSION,
+            "vllm_version_match": True,
+            "kda_ops_module": "vllm.model_executor.layers.fla.ops.kda",
+            "conv_ops_module": "vllm.model_executor.layers.mamba.ops.causal_conv1d",
+        }
+    )
+    ok_valid, errs_valid = S.verify_done_payload(valid)
+    assert ok_valid is True and errs_valid == []
+
+    valid_path = tmp_path / "valid.DONE.json"
+    valid_path.write_text(json.dumps(valid), encoding="utf-8")
+    assert S.main(["--verify-done", str(valid_path)]) == 0
+    assert S.main(["--verify-done", str(valid_path), "--expected-vllm-version", "0.35.0rc2"]) == 1
+
+    # Each security/contract field must fail closed when violated
+    mutations = [
+        {"mode": "cpu_stub"},
+        {"status": "FAIL"},
+        {"pass": False},
+        {"cuda_available": False},
+        {"connector_has_vllm": False},
+        {"vllm_version": "0.99.0"},
+        {"expected_vllm_version": "0.99.0"},
+        {"vllm_version_match": False},
+        {"kda_ops_module": "cpu_stub_reference"},
+        {"conv_ops_module": "cpu_stub_reference"},
+        {
+            "checks": {
+                **valid["checks"],
+                "cuda_mla_dsa_kpool": {**valid["checks"]["cuda_mla_dsa_kpool"], "pass": False},
+            }
+        },
+    ]
+    for mut in mutations:
+        bad = {**valid, **mut}
+        ok_bad, errs_bad = S.verify_done_payload(bad)
+        assert ok_bad is False and len(errs_bad) >= 1, mut

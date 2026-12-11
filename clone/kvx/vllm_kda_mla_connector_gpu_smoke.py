@@ -11,10 +11,14 @@ Verifies the two properties CPU unit tests stub out:
 
 Usage (inside pinned vLLM GPU image, PYTHONPATH=clone):
   PYTHONPATH=clone python3 clone/kvx/vllm_kda_mla_connector_gpu_smoke.py --out DONE.json
+  PYTHONPATH=clone python3 clone/kvx/vllm_kda_mla_connector_gpu_smoke.py --expected-vllm-version 0.34.0 --out DONE.json
   PYTHONPATH=clone python3 clone/kvx/vllm_kda_mla_connector_gpu_smoke.py DONE.json
 
-Fails closed (exit 1, status="FAIL") if CUDA or real vLLM is unavailable unless --allow-cpu-stub
-is explicitly passed (reserved for CPU unit tests of the smoke harness itself).
+Consumer DONE gate (strictly requires mode=="gpu_vllm", PASS, CUDA+real vLLM, and exact pinned vllm_version):
+  PYTHONPATH=clone python3 clone/kvx/vllm_kda_mla_connector_gpu_smoke.py --verify-done DONE.json
+
+Fails closed (exit 1, status="FAIL") if CUDA, real vLLM, or the pinned vllm_version is unavailable/mismatched
+unless --allow-cpu-stub is explicitly passed (reserved for CPU unit tests of the smoke harness itself).
 """
 from __future__ import annotations
 
@@ -36,7 +40,9 @@ import torch.nn.functional as F
 from kvx import kda_rows as K
 from kvx import vllm_kda_mla_connector as C
 
+PINNED_VLLM_VERSION = "0.34.0"
 TOL_FP32 = 2e-3
+TOL_MLA_ABS = 1e-5
 KDA_OPS_CANDIDATES = (
     "vllm.model_executor.layers.fla.ops.kda",
     "vllm.third_party.flash_linear_attention.ops.kda",
@@ -992,10 +998,10 @@ def run_check_cuda_mla_dsa_kpool(*, device: torch.device, allow_cpu_stub: bool) 
     untouched_mla_max = float(mla_cache[0].abs().max().item())
 
     passed = (
-        mla_max_abs <= 1e-5
-        and idx_max_abs <= 1e-5
+        mla_max_abs <= TOL_MLA_ABS
+        and idx_max_abs <= TOL_MLA_ABS
         and idx_sentinel_max == 0.0
-        and tail_max_abs <= 1e-5
+        and tail_max_abs <= TOL_MLA_ABS
         and tail_pad_max == 0.0
         and untouched_mla_max == 0.0
     )
@@ -1035,7 +1041,56 @@ def _atomic_write_json(path: str, payload: dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
-def run_smoke(*, allow_cpu_stub: bool = False) -> dict[str, Any]:
+def verify_done_payload(
+    payload: dict[str, Any],
+    *,
+    expected_vllm_version: str = PINNED_VLLM_VERSION,
+) -> tuple[bool, list[str]]:
+    """Validate a DONE JSON artifact for downstream consumers (fail closed on cpu_stub or version drift)."""
+    errors: list[str] = []
+    if not isinstance(payload, dict):
+        return False, ["payload must be a JSON object"]
+    pin = (expected_vllm_version or "").strip()
+    if not pin:
+        errors.append("expected_vllm_version must be a non-empty version string")
+    if payload.get("status") != "PASS":
+        errors.append(f"status must be 'PASS', got {payload.get('status')!r}")
+    if payload.get("pass") is not True:
+        errors.append(f"pass must be True, got {payload.get('pass')!r}")
+    if payload.get("mode") != "gpu_vllm":
+        errors.append(f"mode must be 'gpu_vllm' (rejects cpu_stub), got {payload.get('mode')!r}")
+    if payload.get("cuda_available") is not True:
+        errors.append(f"cuda_available must be True, got {payload.get('cuda_available')!r}")
+    if payload.get("connector_has_vllm") is not True:
+        errors.append(f"connector_has_vllm must be True, got {payload.get('connector_has_vllm')!r}")
+    if pin and payload.get("vllm_version") != pin:
+        errors.append(f"vllm_version must equal {pin!r}, got {payload.get('vllm_version')!r}")
+    if pin and payload.get("expected_vllm_version") != pin:
+        errors.append(
+            f"expected_vllm_version must equal {pin!r}, got {payload.get('expected_vllm_version')!r}"
+        )
+    if payload.get("vllm_version_match") is not True:
+        errors.append(f"vllm_version_match must be True, got {payload.get('vllm_version_match')!r}")
+    for ops_key in ("kda_ops_module", "conv_ops_module"):
+        val = payload.get(ops_key)
+        if not isinstance(val, str) or not val or val == "cpu_stub_reference":
+            errors.append(f"{ops_key} must be a real vLLM module, got {val!r}")
+    checks = payload.get("checks")
+    if not isinstance(checks, dict):
+        errors.append("checks must be an object")
+    else:
+        for name in ("factory_hma_lifecycle", "cuda_kda_kernels", "cuda_mla_dsa_kpool"):
+            c = checks.get(name)
+            if not isinstance(c, dict) or c.get("pass") is not True:
+                errors.append(f"check {name!r} did not pass")
+    return (len(errors) == 0), errors
+
+
+def run_smoke(
+    *,
+    allow_cpu_stub: bool = False,
+    expected_vllm_version: str = PINNED_VLLM_VERSION,
+) -> dict[str, Any]:
     vllm_version = None
     try:
         import vllm  # type: ignore[import-not-found]
@@ -1044,6 +1099,8 @@ def run_smoke(*, allow_cpu_stub: bool = False) -> dict[str, Any]:
     except Exception:
         vllm_version = None
 
+    pin = (expected_vllm_version or "").strip()
+    vllm_version_match = bool(pin and vllm_version == pin)
     cuda_avail = torch.cuda.is_available()
     out: dict[str, Any] = {
         "status": "FAIL",
@@ -1051,7 +1108,9 @@ def run_smoke(*, allow_cpu_stub: bool = False) -> dict[str, Any]:
         "mode": "cpu_stub" if allow_cpu_stub else "gpu_vllm",
         "sha": _git_sha(),
         "torch_version": torch.__version__,
+        "expected_vllm_version": pin or None,
         "vllm_version": vllm_version,
+        "vllm_version_match": vllm_version_match,
         "connector_has_vllm": bool(C._HAS_VLLM),
         "cuda_available": bool(cuda_avail),
         "cuda_device": torch.cuda.get_device_name(0) if cuda_avail else None,
@@ -1066,6 +1125,15 @@ def run_smoke(*, allow_cpu_stub: bool = False) -> dict[str, Any]:
             return out
         if not C._HAS_VLLM:
             out["error"] = "real vLLM is not installed/imported (connector _HAS_VLLM=False; fail closed)"
+            return out
+        if not pin:
+            out["error"] = "expected_vllm_version pin must be a non-empty version string (fail closed)"
+            return out
+        if vllm_version != pin:
+            out["error"] = (
+                f"vllm_version mismatch: got {vllm_version!r}, expected pinned {pin!r} "
+                "(fail closed; pass --expected-vllm-version to pin a different image)"
+            )
             return out
 
     device = torch.device("cpu") if allow_cpu_stub else torch.device("cuda:0")
@@ -1098,14 +1166,42 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("out_pos", nargs="?", default=None, help="Optional positional DONE JSON output path")
     p.add_argument("--out", default=None, help="DONE JSON output path (overrides positional path)")
     p.add_argument(
+        "--expected-vllm-version",
+        default=PINNED_VLLM_VERSION,
+        help=f"Pinned vllm.__version__ required in gpu_vllm mode and --verify-done (default: {PINNED_VLLM_VERSION})",
+    )
+    p.add_argument(
+        "--verify-done",
+        default=None,
+        help="Verify an existing DONE JSON artifact (requires mode=='gpu_vllm', PASS, pinned vllm_version)",
+    )
+    p.add_argument(
         "--allow-cpu-stub",
         action="store_true",
         help="Run with CPU stub ops (for CPU unit tests of the smoke harness ONLY)",
     )
     args = p.parse_args(argv)
-    out_path = args.out or args.out_pos
 
-    res = run_smoke(allow_cpu_stub=args.allow_cpu_stub)
+    if args.verify_done is not None:
+        try:
+            with open(args.verify_done, encoding="utf-8") as fh:
+                payload = json.load(fh)
+        except Exception as exc:
+            report = {"ok": False, "path": args.verify_done, "errors": [f"{type(exc).__name__}: {exc}"]}
+            print(json.dumps(report, indent=2, sort_keys=True))
+            return 1
+        ok, errors = verify_done_payload(payload, expected_vllm_version=args.expected_vllm_version)
+        report = {
+            "ok": ok,
+            "path": args.verify_done,
+            "expected_vllm_version": (args.expected_vllm_version or "").strip() or None,
+            "errors": errors,
+        }
+        print(json.dumps(report, indent=2, sort_keys=True))
+        return 0 if ok else 1
+
+    out_path = args.out or args.out_pos
+    res = run_smoke(allow_cpu_stub=args.allow_cpu_stub, expected_vllm_version=args.expected_vllm_version)
     if out_path:
         _atomic_write_json(out_path, res)
     print(json.dumps(res, indent=2, sort_keys=True))
