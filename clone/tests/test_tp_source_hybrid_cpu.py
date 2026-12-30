@@ -97,6 +97,8 @@ def test_source_chunked_cached_forward_features_equal_whole(chunk):
     dec = _tiny(8)
     ids = torch.randint(0, 101, (1, 23), generator=torch.Generator().manual_seed(7))
     whole = _feats(dec, ids)
+    from tests import vllm_stub
+    vllm_stub.install()  # no-op when the real vLLM is installed
     from kvx.vllm_hybrid_connector import chunked_source_features
     got = {i: [] for i in range(len(dec.layers))}
     for c0, feats in chunked_source_features(dec, ids, list(range(len(dec.layers))), chunk):
