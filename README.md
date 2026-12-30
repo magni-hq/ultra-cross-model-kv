@@ -113,3 +113,15 @@ docs/                   detailed results and method
 ## License
 
 [MIT](LICENSE). Qwen3.5 and Qwen3.8 weights are under their own licenses.
+
+## Optional offline analysis
+
+Run from `clone/`. The row exporters create `quality-rows.json` or `speed-rows.json` in the working directory and merge existing rows. Set `KVX_QUALITY_ROWS` or `KVX_SPEED_ROWS` to select other files.
+
+Prepare the public validation data for the optional Modal oracle before launching it from this directory.
+
+```sh
+python -c 'from kvx.evals.data import fetch; fetch(".", "quality_val.parquet")'
+```
+
+Set `KVX_QUALITY_VAL` to use an existing copy. The historical annotation tool reads `calibration_prereg.json` from the run directory or `KVX_CALIBRATION`. Its output is unverified without an independent evaluator. Set `H2H` only to integrate a separate harness providing `tools/verdict.py`. No external evaluator is required for inference.

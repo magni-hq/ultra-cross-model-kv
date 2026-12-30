@@ -10,7 +10,7 @@ import sys
 sys.path.insert(0, os.path.dirname(__file__))
 from speed_quality import cmp  # noqa: E402
 
-OURS = os.path.expanduser("~/clone-push/data/clone-push-kvx/seats/kvx-speed/ours.json")
+OURS = os.environ.get("KVX_SPEED_ROWS", "speed-rows.json")
 L256, L1M = 262144, 1048320
 # card maxima (kvx-research context_limits.json): (source, target)
 CARDS = {("Qwen/Qwen3.5-4B", "Qwen/Qwen3.8-27B"): (1010000, 1000000),
@@ -99,7 +99,7 @@ def main(d, write=False, cost=None):
     for k, v in out.items():
         print(k, v["value"], "base", v["baseline_vllm"], "q_ok", v["quality_ok"], "|", v["note"][:260])
     if write and out:
-        o = json.load(open(OURS))
+        o = json.load(open(OURS)) if os.path.exists(OURS) else {}
         o.update(out)
         json.dump(o, open(OURS, "w"), indent=1, sort_keys=True)
         print("wrote", len(out), "rows to", OURS)

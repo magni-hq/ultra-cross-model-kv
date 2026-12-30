@@ -7,13 +7,13 @@ For every abba_<L>/plan.json (the plan as run is kept as abba_<L>/plan_as_run.js
      evidence/weights_snapshots.tsv (every row must be MATCH: blob name == recomputed sha256). Both arms read the one
      shared HF cache (/data/hf). Each arm's own log line naming that snapshot is quoted.
   2. calibration.explained += the pre-registered spec sha and the gating restart's numbers, attempt 1 beside it.
-Then tools/verdict.py is re-run per length (verdict_post.txt).
+If H2H points to an external evaluation harness, its tools/verdict.py is re-run per length (verdict_post.txt).
 """
 import hashlib, json, os, re, shutil, subprocess, sys
 
 RD, BOOT, COMMIT = sys.argv[1], sys.argv[2], sys.argv[3]
 SNAP = "models--Qwen--Qwen3-8B/snapshots/b968826d9c46dd6066d109eabc6255188de91218"
-H2H = os.environ.get("H2H", os.path.expanduser("~/clone-push/kvx-speed/verified-h2h"))
+H2H = os.environ.get("H2H")
 
 rows = []
 for line in open(f"{RD}/evidence/weights_snapshots.tsv"):
@@ -61,7 +61,7 @@ weights = {
 cal_r = json.load(open(f"{RD}/calib/summary.json"))
 cal_1 = json.load(open(f"{RD}/calib_attempt1/summary.json")) if os.path.exists(f"{RD}/calib_attempt1/summary.json") else None
 spec_sha = None
-for cand in (f"{RD}/calibration_prereg.json", os.path.expanduser("~/clone-push/kvx-speed/ot-box/calibration_prereg.json")):
+for cand in (f"{RD}/calibration_prereg.json", os.environ.get("KVX_CALIBRATION", "")):
     if os.path.exists(cand):
         spec_sha = hashlib.sha256(open(cand, "rb").read()).hexdigest()
         break
@@ -96,8 +96,12 @@ for d in sorted(x for x in os.listdir(RD) if x.startswith("abba_")):
                                     "plan_as_run_sha256": hashlib.sha256(open(keep, "rb").read()).hexdigest(),
                                     "weights": weights}
     json.dump(plan, open(p, "w"), indent=1)
+    if not H2H:
+        out[d] = {"verdict": "UNVERIFIED (annotation only, no external evaluator configured)"}
+        continue
     r = subprocess.run(["python3", f"{H2H}/tools/verdict.py", f"{RD}/{d}"], capture_output=True, text=True)
     open(f"{RD}/{d}/verdict_post.txt", "w").write(r.stdout + r.stderr)
+    r.check_returncode()
     out[d] = {"plan_sha256": hashlib.sha256(open(p, "rb").read()).hexdigest(),
               "plan_as_run_sha256": plan["post_run_annotations"]["plan_as_run_sha256"], "verdict": (r.stdout + r.stderr).strip()}
 print(json.dumps({"model_hash": model_hash, "per_length": out}, indent=1))

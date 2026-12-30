@@ -18,7 +18,7 @@ image = (
     modal.Image.from_registry("nvidia/cuda:12.8.1-devel-ubuntu22.04", add_python="3.12")
     .pip_install("vllm==0.34.0", "pyarrow")
     .env({"HF_HUB_CACHE": "/hf/hub", "HF_HUB_OFFLINE": "1"})
-    .add_local_file(os.path.expanduser("~/clone-push/kvx-quality/dl/quality_val.parquet"), "/data/quality_val.parquet")
+    .add_local_file(os.environ.get("KVX_QUALITY_VAL", "quality_val.parquet"), "/data/quality_val.parquet")
     .add_local_dir(os.path.join(os.path.dirname(__file__)), "/root/tools")
     .add_local_python_source("kvx")
 )

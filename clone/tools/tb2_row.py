@@ -7,7 +7,7 @@ import argparse
 import json
 import os
 
-OURS = os.path.expanduser("~/clone-push/data/clone-push-kvx/seats/kvx-quality/ours.json")
+OURS = os.environ.get("KVX_QUALITY_ROWS", "quality-rows.json")
 THEIRS = 0.10
 
 
@@ -59,7 +59,7 @@ def main():
                run_id="tb2-a/xkvcode27mo2-b1..b6", cost_usd=a.cost, note=note)
     print(json.dumps(row, indent=1)[:2500])
     if not a.dry:
-        o = json.load(open(OURS))
+        o = json.load(open(OURS)) if os.path.exists(OURS) else {}
         o["bundle-terminal-bench-2-0-mapped"] = row
         json.dump(o, open(OURS, "w"), indent=1, sort_keys=True)
 

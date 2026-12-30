@@ -11,7 +11,7 @@ import json
 import math
 import os
 
-OURS = os.path.expanduser("~/clone-push/data/clone-push-kvx/seats/kvx-quality/ours.json")
+OURS = os.environ.get("KVX_QUALITY_ROWS", "quality-rows.json")
 ROWS = {"arc_chat": "bundle-arc-chat-mapped", "contract_nli": "bundle-contractnli-mapped",
         "bamboo_paperqa": "bundle-bamboo-paperqa-mapped", "longhealth": "bundle-longhealth-mapped",
         "humaneval": "bundle-humaneval-mapped", "mbpp": "bundle-mbpp-mapped", "math500": "bundle-math-500-mapped"}
@@ -58,7 +58,7 @@ def main():
     mapper = mp["args"]["mapper_name"]
     m, t, r2 = arms([a.mapped]), arms(a.target), arms(a.r2)
     dc = json.load(open(a.decontam))["benches"] if a.decontam else {}
-    ours = json.load(open(OURS))
+    ours = json.load(open(OURS)) if os.path.exists(OURS) else {}
     out = {}
     alt = arms(a.alt)
     only = set(x for x in a.benches.split(",") if x)
