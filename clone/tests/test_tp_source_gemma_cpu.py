@@ -3,6 +3,9 @@ inputs, KV-shared layers with a double-wide MLP, sliding + global layers with di
 ranks gives the same logits and, after gather_taps, the same per-layer k_norm/v_norm features (what the Gemma
 connector maps from) as the whole model. TP=2 (2 KV heads split) and TP=4 (KV heads replicated), K==V on and off.
 Needs transformers with Gemma 4: run in the vLLM image via tests/modal_unit_vllm_cpu.py."""
+from kvx.testenv import cpu_test_env  # spawned workers never load conftest
+
+cpu_test_env()
 import os
 import socket
 

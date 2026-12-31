@@ -2,6 +2,9 @@
 attention + MLP decoder gives the same logits and the same xkv source features (input_layernorm outputs = the
 residual stream, what the xkv mapper reads) as the whole model. TP=2 (KV heads split) and TP=4 (2 KV heads replicated
 on 2 ranks each). Needs transformers >= 5 (qwen3_5): run in the vLLM image via tests/modal_unit_vllm_cpu.py."""
+from kvx.testenv import cpu_test_env  # spawned workers never load conftest
+
+cpu_test_env()
 import os
 import socket
 
