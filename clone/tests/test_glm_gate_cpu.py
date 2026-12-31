@@ -1,13 +1,35 @@
-"""CPU: kvx.glm_gate selfcheck (tiny GLM pair): direct cache writer == override forward, whole gate flow runs."""
+"""CPU: kvx.glm_gate selfcheck (tiny GLM pair): direct cache writer == override forward, whole gate flow runs, and the
+selfcheck puts back every global it patches, also when the gate raises."""
 import pytest
 
 pytest.importorskip("transformers.models.glm_moe_dsa")
 
 
-def test_glm_gate_selfcheck():
+def _globals():
     import transformers
+    from kvx import fa
+    return fa._fa_func, transformers.AutoTokenizer.__dict__["from_pretrained"]
+
+
+def test_glm_gate_selfcheck():
     from kvx import glm_gate
-    before = transformers.AutoTokenizer.__dict__["from_pretrained"]
+    before = _globals()
     assert glm_gate.main(["--selfcheck", "1"]) == 0
-    # the selfcheck stubs the tokenizer loader; it must put the real one back for later tests (test_hybrid_cpu)
-    assert transformers.AutoTokenizer.__dict__["from_pretrained"] is before
+    # the selfcheck stubs the tokenizer loader and kvx.fa's kernel lookup; later tests (test_hybrid_cpu) need the real ones
+    after = _globals()
+    assert after[0] is before[0] and after[1] is before[1]
+
+
+def test_glm_gate_selfcheck_restores_globals_when_gate_raises(monkeypatch):
+    from kvx import glm_gate
+    before = _globals()
+
+    def boom(ns):  # reached only after the selfcheck patched both globals
+        assert _globals()[1] is not before[1]
+        raise RuntimeError("gate failed")
+
+    monkeypatch.setattr(glm_gate, "gate", boom)
+    with pytest.raises(RuntimeError, match="gate failed"):
+        glm_gate.main(["--selfcheck", "1"])
+    after = _globals()
+    assert after[0] is before[0] and after[1] is before[1]
