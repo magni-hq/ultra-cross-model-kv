@@ -168,6 +168,26 @@ def source_feats(S, ids, chunk, emb=True):
 
 # ---------------------------------------------------------------- target side
 
+def write_indexer(cache, k, layer, a, b):
+    """Append DSA indexer keys k [1, b-a, Di] for positions a..b-1 to layer's cache, on either transformers cache API:
+    5.20-5.25 DynamicIndexedLayer (update_indexer -> indexer_keys) or 5.26+ DynamicCompressedLayer
+    (update_compressed_states -> compressed_states["indexer"], group size 1). The 5.26 mask is the right-aligned
+    cumulative valid-token count; one unpadded sequence of b tokens has counts 0..b."""
+    import torch
+    if hasattr(cache, "update_indexer"):
+        return cache.update_indexer(k, layer)
+    counts = torch.arange(b + 1, device=k.device)[None]
+    return cache.update_compressed_states(k, layer, counts, b - a)
+
+
+def indexer_keys(lay):
+    """A cache layer's DSA indexer keys [1, T, Di] (either API), or None if it has none."""
+    k = getattr(lay, "indexer_keys", None)
+    if k is None:
+        k = getattr(lay, "compressed_states", {}).get("indexer")
+    return k
+
+
 def write_cache(Tm, ids, feats, maps, ut, widths, sinks, chunk, dev0):
     """HF cache for ids[:, :P]: native forward over the first `sinks` tokens, then mapped rows for positions sinks..P-1
     appended layer by layer (no target prefill over the prefix)."""
@@ -198,7 +218,7 @@ def write_cache(Tm, ids, feats, maps, ut, widths, sinks, chunk, dev0):
             R = attn.kv_lora_rank
             cache.update(r["mla"][None, None, :, :R].contiguous(), r["mla"][None, None, :, R:].contiguous(), t)
             if r["idx"] is not None:
-                cache.update_indexer(r["idx"][None].contiguous(), t)
+                write_indexer(cache, r["idx"][None].contiguous(), t, a, b)
             del X, Y, d, r
     return cache
 
@@ -451,7 +471,10 @@ def selfcheck():
     for l in range(len(c1.layers)):
         x1, x2 = c1.layers[l], c2.layers[l]
         for nm in ("keys", "values", "indexer_keys"):
-            u, v = getattr(x1, nm, None), getattr(x2, nm, None)
+            if nm == "indexer_keys":
+                u, v = indexer_keys(x1), indexer_keys(x2)
+            else:
+                u, v = getattr(x1, nm, None), getattr(x2, nm, None)
             if u is not None or v is not None:
                 assert u is not None and v is not None and u.shape == v.shape, (l, nm)
                 cerr[nm] = max(cerr.get(nm, 0.0), float((u - v).abs().max()))
