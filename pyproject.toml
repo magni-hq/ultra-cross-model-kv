@@ -27,7 +27,9 @@ dependencies = [
 
 [project.optional-dependencies]
 modal = ["modal"]
-test = ["pytest"]
+# triton: kvx/triton_kernels.py is imported by test_core_cpu / test_tp_source_cpu (32 tests); the CPU torch wheel
+# does not pull it, the PyPI one pins this same version (torch 2.8.0 -> triton 3.4.0). pytest-timeout: gq row cmds pass --timeout.
+test = ["pytest", "pytest-timeout", "triton==3.4.0; platform_system == 'Linux' and platform_machine == 'x86_64'"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
