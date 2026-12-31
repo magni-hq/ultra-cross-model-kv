@@ -292,7 +292,7 @@ def test_glm5next_connector_chunked_and_short_continuations_match_hf(splits):
             assert (mla_c[b] == sentinel).all()
 
     # 3. Verify kpool DSA indexer compressed cache + unfinished tail_cache
-    if not hasattr(hf_cache.layers[1], "compressed_states"):  # transformers < 5.26 (repo pin 5.20.2) keeps indexer_keys
+    if not hasattr(hf_cache.layers[1], "compressed_states"):  # transformers < 5.26 keeps indexer_keys (repo pin is 5.26.0)
         pytest.skip("HF reference has no compressed_states (needs transformers >= 5.26); steps 1-2 passed, "
                     "indexer step not checked (decisions/ucmkv-transformers-pin.json)")
     kpool = m.config.index_kpool
