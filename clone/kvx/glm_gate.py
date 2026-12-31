@@ -530,6 +530,9 @@ def selfcheck():
         def decode(self, t):
             return " ".join(map(str, t))
     import transformers
+    # restore the real loader after the gate: a leaked stub breaks every later AutoTokenizer user in the process
+    # (tests/test_hybrid_cpu.py align tests got 'Tok' object is not callable when run after this selfcheck)
+    orig = transformers.AutoTokenizer.__dict__["from_pretrained"]
     transformers.AutoTokenizer.from_pretrained = staticmethod(lambda *x, **k: Tok())
     prompts = [dict(kind="long", ids=torch.randint(3, 101, (60,)).tolist(), cont=torch.randint(3, 101, (8,)).tolist()),
                dict(kind="needle", ids=torch.randint(3, 101, (60,)).tolist(), answer="7", depth=0.5)]
@@ -538,7 +541,10 @@ def selfcheck():
                             map_chunk=11, src_chunk=10 ** 9, per_gpu_gib=1, vol_root=f"{root}/vol", commit=0,
                             max_long=0, max_needles=0, selfcheck=1, _prompts=prompts, _src_path=f"{root}/src",
                             _tgt_path=f"{root}/tgt")
-    r = gate(ns)
+    try:
+        r = gate(ns)
+    finally:
+        transformers.AutoTokenizer.from_pretrained = orig
     assert r["complete"] and isinstance(r["verdict"], dict), r.get("verdict")
     log("SELFCHECK OK", json.dumps(r["verdict"]["checks"], default=str)[:300])
 
