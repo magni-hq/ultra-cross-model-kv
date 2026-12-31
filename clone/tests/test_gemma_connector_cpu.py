@@ -16,6 +16,7 @@ def _tiny(tmp):
                               num_attention_heads=4, num_key_value_heads=2, num_global_key_value_heads=1, head_dim=16,
                               global_head_dim=32, sliding_window=8, max_position_embeddings=256,
                               attention_k_eq_v=True, num_kv_shared_layers=0,
+                              hidden_size_per_layer_input=8, vocab_size_per_layer_input=97,  # default 262144x256 per layer = 1.6GB save
                               layer_types=["sliding_attention", "sliding_attention", "full_attention"] * 2,
                               rope_parameters={"full_attention": {"partial_rotary_factor": 0.25, "rope_theta": 1e6,
                                                                   "rope_type": "proportional"},
