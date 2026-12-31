@@ -179,7 +179,7 @@ def main():
 
         def full():
             c = mapper()
-            return T(input_ids=ids[:, P:], past_key_values=c, logits_to_keep=1)
+            return T(input_ids=ids[:, P:], **core.ckw(c), logits_to_keep=1)
         t_full = timed(full)
         prof = {}
         if a.profile and dense is not None:
@@ -204,7 +204,7 @@ def main():
             prof["restore_rope_s"] = timed(restore_rope)
             c = mapper()
             def tail_only():
-                out = T(input_ids=ids[:, P:], past_key_values=c, logits_to_keep=1)
+                out = T(input_ids=ids[:, P:], **core.ckw(c), logits_to_keep=1)
                 c.crop(P)
                 return out
             prof["tail_forward_s"] = timed(tail_only)

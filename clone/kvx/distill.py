@@ -78,7 +78,7 @@ def train(S, T, mapsK, mapsV, docs, P, cs, ss, ct, st, rank=16, steps=200, lr=1e
             Km = restore(Km)
         Vm = rv.apply(mapsV, Vs)
         c = build_cache_grad(Km, Vm, ct, st)
-        lg = T(input_ids=ids[:, P:], past_key_values=c).logits.float()
+        lg = T(input_ids=ids[:, P:], **core.ckw(c)).logits.float()
         loss = (lp_t.exp() * (lp_t - F.log_softmax(lg, -1))).sum(-1).mean()
         opt.zero_grad(set_to_none=True)
         loss.backward()

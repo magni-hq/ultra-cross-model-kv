@@ -69,7 +69,7 @@ def kl32(P, wins, prefix, steps=32, ks=(), recipes=(), restore="rms", forced="gr
         tail_in = torch.cat([ids[:, -1:], cont[:, :-1]], 1)  # target runs the last prefix token natively
         pre = ids[:, :-1]
         Ks, Vs = P.src_kv(pre)
-        run = lambda K, V: P.T(input_ids=tail_in, past_key_values=core.build_cache(K, V, P.ct, P.st)).logits
+        run = lambda K, V: P.T(input_ids=tail_in, **core.ckw(core.build_cache(K, V, P.ct, P.st))).logits
         if (P.Hs, P.Ds) == (P.Ht, P.Dt):
             add("direct", run(*P.direct(Ks, Vs)), lp_ref, top)
         Kn, Vn = P.native(pre)
@@ -85,7 +85,7 @@ def kl32(P, wins, prefix, steps=32, ks=(), recipes=(), restore="rms", forced="gr
                 if A_:
                     Kr[:, :, :, :A_], Vr[:, :, :, :A_] = Kn[:, :, :, :A_], Vn[:, :, :, :A_]
                 tin = torch.cat([ids[:, -N_:], cont[:, :-1]], 1)
-                lg = P.T(input_ids=tin, past_key_values=core.build_cache(Kr, Vr, P.ct, P.st)).logits[:, N_ - 1:]
+                lg = P.T(input_ids=tin, **core.ckw(core.build_cache(Kr, Vr, P.ct, P.st))).logits[:, N_ - 1:]
                 add(f"ridge_k{k}_{r}", lg, lp_ref, top)
     out = {}
     for n_, a in acc.items():

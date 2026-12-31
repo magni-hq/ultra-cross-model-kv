@@ -47,6 +47,24 @@ def rope(k, cos, sin):
     return k * cos + rotate_half(k) * sin
 
 
+def _cache_kw():
+    """Name of the model-call cache kwarg: 'cache' once transformers renamed it (5.26: model outputs carry a `cache`
+    field and `past_key_values=` raises a FutureWarning), else 'past_key_values' (5.20 and older)."""
+    try:
+        from transformers.modeling_outputs import BaseModelOutputWithPast as O
+    except Exception:
+        return "past_key_values"
+    return "cache" if "cache" in getattr(O, "__dataclass_fields__", {}) else "past_key_values"
+
+
+CACHE_KW = _cache_kw()
+
+
+def ckw(c):
+    """Cache kwarg for a model call / generate on the installed transformers: m(input_ids=x, **ckw(c))."""
+    return {CACHE_KW: c}
+
+
 def cache_layers(pkv):
     if hasattr(pkv, "layers"):
         return [(l.keys, l.values) for l in pkv.layers]
@@ -63,7 +81,7 @@ def capture_kv(model, ids, cos, sin, hidden=False):
     """
     from transformers import DynamicCache
     # plain DynamicCache keeps every position (the default sliding-window cache drops keys for local layers)
-    out = model(input_ids=ids, past_key_values=DynamicCache(), use_cache=True, logits_to_keep=1,
+    out = model(input_ids=ids, **ckw(DynamicCache()), use_cache=True, logits_to_keep=1,
                 output_hidden_states=hidden)
     ks, vs = [], []
     T = ids.shape[1]
@@ -321,7 +339,7 @@ def place_on(model, dev_model, dev_io):
         for k, v in list(kwargs.items()):
             if torch.is_tensor(v):
                 kwargs[k] = v.to(dev_model)
-        _move_cache(kwargs.get("past_key_values"), dev_model)
+        _move_cache(kwargs.get(CACHE_KW, kwargs.get("past_key_values")), dev_model)
         return args, kwargs
 
     def post(mod, args, kwargs, out):

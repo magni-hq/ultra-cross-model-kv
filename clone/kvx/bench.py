@@ -65,7 +65,7 @@ def score_item(tok, S, T, ctx, conts, method, cs, ss, ct, st, dev, tail=1):
         V = V.expand(-1, n, -1, -1, -1).contiguous()
         cache = core.build_cache(K, V, ct, st)
         seqs = [t + [pad] * (M - len(t)) for t in tail]
-        logits = T(input_ids=torch.tensor(seqs, device=dev), past_key_values=cache).logits[:, nt - 1:].float()
+        logits = T(input_ids=torch.tensor(seqs, device=dev), **core.ckw(cache)).logits[:, nt - 1:].float()
     lp = F.log_softmax(logits, -1)
     scores = []
     for i, e in enumerate(e_ids):

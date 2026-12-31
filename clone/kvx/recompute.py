@@ -74,7 +74,7 @@ def recompute_cache(model, ids, K, V, sel, cos, sin):
     m_old = (pos[None, None, :] <= q) & ~is_sel[:, None, :]          # mapped keys: earlier and not replaced
     m_new = sel[:, None, :] <= q                                       # recomputed keys: earlier or self
     mask = torch.cat([m_old, m_new], -1)[:, None]                      # [B, 1, n, P + n], True = attend
-    model(input_ids=ids.gather(1, sel), position_ids=sel, past_key_values=c, attention_mask=mask,
+    model(input_ids=ids.gather(1, sel), position_ids=sel, **core.ckw(c), attention_mask=mask,
           cache_position=torch.arange(P, P + n, device=ids.device), use_cache=True, logits_to_keep=1)
     out = DynamicCache()
     idx = sel[:, None, :, None]

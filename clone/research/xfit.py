@@ -120,7 +120,7 @@ class XPair(mc128.Pair):
             add("nocontext", self.T(input_ids=tin).logits)
             for k in ks:
                 Km, Vm = self.mapped(Ka[:, :, :, :-1], Va[:, :, :, :-1], k, restore)
-                add(f"map_k{k}", self.T(input_ids=tin, past_key_values=core.build_cache(Km, Vm, self.ct, self.st)).logits)
+                add(f"map_k{k}", self.T(input_ids=tin, **core.ckw(core.build_cache(Km, Vm, self.ct, self.st))).logits)
         return {n: dict(kl=a["kl"] / a["n"], agree=a["agree"] / a["n"], n=a["n"]) for n, a in acc.items()}
 
     def save_maps(self, path, k):

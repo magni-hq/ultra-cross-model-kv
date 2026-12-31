@@ -100,7 +100,7 @@ def answer(P, prefix_ids, rec_text, q_ids, mapped_k=None, max_new=16):
         Km, Vm = P.mapped(Ka, Va, mapped_k, "rms" if P.kw is not None else "none")
         K = torch.cat([Kn, Km], 3); V = torch.cat([Vn, Vm], 3)
         cache = core.build_cache(K, V, P.ct, P.st)
-        g = P.T.generate(x, attention_mask=torch.ones_like(x), past_key_values=cache, max_new_tokens=max_new,
+        g = P.T.generate(x, attention_mask=torch.ones_like(x), **core.ckw(cache), max_new_tokens=max_new,
                          do_sample=False, pad_token_id=P.tok.pad_token_id or 0)
     return P.tok.decode(g[0, len(ids):], skip_special_tokens=True)
 

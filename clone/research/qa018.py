@@ -72,7 +72,7 @@ def greedy(P, cache, ids, max_new=64, eos=()):
     out = []
     x = torch.tensor([ids], device=P.dev)
     for _ in range(max_new):
-        lg = P.T(input_ids=x, past_key_values=cache, use_cache=True).logits[:, -1]
+        lg = P.T(input_ids=x, **core.ckw(cache), use_cache=True).logits[:, -1]
         t = int(lg.argmax(-1))
         if t in eos:
             break

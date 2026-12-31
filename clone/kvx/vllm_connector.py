@@ -510,7 +510,7 @@ class CrossModelConnector(KVConnectorBase_V1):
                 from transformers import DynamicCache
                 pkv = DynamicCache()
                 for a in range(0, x.shape[1], sc):
-                    out = self.S(input_ids=x[:, a:a + sc], past_key_values=pkv, use_cache=True, logits_to_keep=1)
+                    out = self.S(input_ids=x[:, a:a + sc], **core.ckw(pkv), use_cache=True, logits_to_keep=1)
             else:
                 out = self.S(input_ids=x, use_cache=True, logits_to_keep=1)
         T = len(ids)

@@ -53,7 +53,7 @@ def generate(P, prompts, kv_fn, tail=1, bs=16, **gen_kw):
             g = P.T.generate(input_ids=ids, attention_mask=mask, **gen_kw)
         else:
             ids, mask, cache = batched_cache(P, chunk, tail, kv_fn)
-            g = P.T.generate(input_ids=ids, attention_mask=mask, past_key_values=cache, **gen_kw)
+            g = P.T.generate(input_ids=ids, attention_mask=mask, **core.ckw(cache), **gen_kw)
         for row in g[:, ids.shape[1]:].tolist():
             outs.append(row)
     return outs

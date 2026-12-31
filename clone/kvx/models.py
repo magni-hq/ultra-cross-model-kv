@@ -16,8 +16,10 @@ class TextLM(torch.nn.Module):
         self._cg = cg  # keep weights (vision tower unused)
 
     def forward(self, input_ids=None, past_key_values=None, use_cache=True, logits_to_keep=0,
-                output_hidden_states=False, **kw):
-        out = self.model(input_ids=input_ids, past_key_values=past_key_values, use_cache=use_cache,
+                output_hidden_states=False, cache=None, **kw):
+        from .core import ckw
+        c = cache if cache is not None else past_key_values  # callers pass either name (core.ckw picks per version)
+        out = self.model(input_ids=input_ids, **ckw(c), use_cache=use_cache,
                          output_hidden_states=output_hidden_states, **kw)
         h = out.last_hidden_state
         if logits_to_keep:
@@ -26,7 +28,8 @@ class TextLM(torch.nn.Module):
         cap = getattr(self.config, "final_logit_softcapping", None)
         if cap:
             logits = torch.tanh(logits / cap) * cap
-        return SimpleNamespace(logits=logits, past_key_values=out.past_key_values,
+        oc = getattr(out, "cache", None) if "cache" in getattr(type(out), "__dataclass_fields__", {}) else out.past_key_values
+        return SimpleNamespace(logits=logits, past_key_values=oc, cache=oc,
                                hidden_states=getattr(out, "hidden_states", None))
 
     def set_attn_implementation(self, impl):
@@ -59,11 +62,15 @@ def apply_yarn(cfg, factor, orig_ctx=32768):
     y = dict(rp, rope_type="yarn", factor=float(factor), original_max_position_embeddings=int(orig_ctx),
              rope_theta=float(theta))
     y.pop("type", None)
-    tc.rope_scaling = dict(y)
-    try:
+    if isinstance(getattr(type(tc), "rope_scaling", None), property):
+        # transformers 5: rope_scaling is an alias of rope_parameters (5.26 setter raises FutureWarning) -> set the field
         tc.rope_parameters = dict(y)
-    except Exception:
-        pass
+    else:
+        tc.rope_scaling = dict(y)  # transformers 4
+        try:
+            tc.rope_parameters = dict(y)
+        except Exception:
+            pass
     tc.max_position_embeddings = int(orig_ctx * factor)
     return cfg
 

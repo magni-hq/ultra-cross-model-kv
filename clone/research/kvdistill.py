@@ -45,7 +45,7 @@ def _kl(P, maps_k, maps_v, ids, pre_len, restore, grad):
             Km = core.restore_scale(Km, maps_k, restore, P.Ht, P.kw)
         Vm = _apply(maps_v, Vs)
         cache = core.build_cache(Km, Vm, P.ct, P.st)
-        lg = P.T(input_ids=ids[:, pre_len - 1:-1], past_key_values=cache).logits.float()
+        lg = P.T(input_ids=ids[:, pre_len - 1:-1], **core.ckw(cache)).logits.float()
         lp = torch.log_softmax(lg, -1)
         return (lp_ref.exp() * (lp_ref - lp)).sum(-1).mean()
 

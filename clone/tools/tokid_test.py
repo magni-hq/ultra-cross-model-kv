@@ -130,7 +130,7 @@ def run(n_calib: int, k: int, stride: int, n_eval: int, needles: str, frozen_map
             lp = torch.log_softmax(T(input_ids=ids, logits_to_keep=1024 - P).logits.float(), -1)
             for a in kl:
                 Km, Vm = mapped(a, ids[:, :P])
-                lg = T(input_ids=ids[:, P:], past_key_values=core.build_cache(Km.float(), Vm, ct, st_)).logits.float()
+                lg = T(input_ids=ids[:, P:], **core.ckw(core.build_cache(Km.float(), Vm, ct, st_))).logits.float()
                 kl[a].append(core.kl_rows(lp, lg).mean(1).cpu())
     res["fineweb_kl"] = {a: float(torch.cat(v).mean()) for a, v in kl.items()}
     # ---- 30K dev needles, tail 1
@@ -144,14 +144,14 @@ def run(n_calib: int, k: int, stride: int, n_eval: int, needles: str, frozen_map
             for a in out:
                 Km, Vm = mapped(a, ids[:, :-1])
                 cache = core.build_cache(Km.float(), Vm, ct, st_)
-                o = T(input_ids=ids[:, -1:], past_key_values=cache, use_cache=True)
+                o = T(input_ids=ids[:, -1:], **core.ckw(cache), use_cache=True)
                 gen = []
                 for _ in range(16):
                     nxt = o.logits[:, -1].argmax(-1)
                     if int(nxt) in (tok.eos_token_id, tok.convert_tokens_to_ids("<|im_end|>")):
                         break
                     gen.append(int(nxt))
-                    o = T(input_ids=nxt[:, None], past_key_values=o.past_key_values, use_cache=True)
+                    o = T(input_ids=nxt[:, None], **core.ckw(o.past_key_values), use_cache=True)
                 reply = tok.decode(gen)
                 word = r["answer"].split("-")[0]
                 ok = r["answer"] in reply

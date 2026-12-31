@@ -41,14 +41,14 @@ def time_arms(P, ids, maps_key=None, warm=20, reps=50):
     N = ids.shape[1]
     res = {}
     res["native_prefill"] = _p50(lambda: T(input_ids=ids, logits_to_keep=1), warm, reps)
-    out = S(input_ids=ids[:, :N - 1], past_key_values=DynamicCache(), use_cache=True, logits_to_keep=1)
+    out = S(input_ids=ids[:, :N - 1], **core.ckw(DynamicCache()), use_cache=True, logits_to_keep=1)
     src_layers = core.cache_layers(out.past_key_values)  # resident source cache (post-RoPE, bf16)
 
     def direct():
         c = DynamicCache()
         for l, (k, v) in enumerate(src_layers):
             c.update(k, v, l)
-        return T(input_ids=ids[:, N - 1:], past_key_values=c, logits_to_keep=1)
+        return T(input_ids=ids[:, N - 1:], **core.ckw(c), logits_to_keep=1)
     res["handoff_direct"] = _p50(direct, warm, reps)
     if maps_key is not None:
         def mapped():
@@ -58,7 +58,7 @@ def time_arms(P, ids, maps_key=None, warm=20, reps=50):
                 ks.append(core.unrope(k.float(), c_, s_)); vs.append(v)
             Km, Vm = P.mapped(torch.stack(ks), torch.stack(vs), maps_key, "none")
             c = core.build_cache(Km, Vm, P.ct, P.st)
-            return T(input_ids=ids[:, N - 1:], past_key_values=c, logits_to_keep=1)
+            return T(input_ids=ids[:, N - 1:], **core.ckw(c), logits_to_keep=1)
         res["handoff_distilled"] = _p50(mapped, warm, reps)
     res["tokens"] = N
     for k in ("handoff_direct", "handoff_distilled"):

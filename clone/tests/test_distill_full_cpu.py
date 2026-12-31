@@ -45,7 +45,7 @@ def test_step0_equals_maps_and_training_lowers_kl():
         K = core.restore_scale(core.apply_maps(mk, Ks).float(), mk, "rms", 2, kw)
         V = core.apply_maps(mv, Vs)
         c = core.build_cache(K, V, ct, st)
-        lg = T(input_ids=docs[:, P:], past_key_values=c).logits.float()
+        lg = T(input_ids=docs[:, P:], **core.ckw(c)).logits.float()
         lp = torch.log_softmax(T(input_ids=docs).logits[:, P:].float(), -1)
         ref = core.kl_rows(lp, lg).mean().item()
     tm, hist = distill_full.train(S, T, mk, mv, docs, docs, P, cs, ss, ct, st, kw, lr=3e-3, steps=30, bs=4, accum=1)

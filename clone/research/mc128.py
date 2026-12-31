@@ -310,7 +310,7 @@ def score_choices(P, ctx_ids, conts_ids, kv, nt=1):
         tails = [ctx_ids[-nt:] + e for e in conts_ids]
         M = max(map(len, tails))
         x = torch.tensor([t + [pad] * (M - len(t)) for t in tails], device=P.dev)
-        lg = P.T(input_ids=x, past_key_values=cache).logits[:, nt - 1:].float()
+        lg = P.T(input_ids=x, **core.ckw(cache)).logits[:, nt - 1:].float()
     lp = F.log_softmax(lg, -1)
     return [lp[i, torch.arange(len(e), device=P.dev), torch.tensor(e, device=P.dev)].sum().item()
             for i, e in enumerate(conts_ids)]
@@ -413,9 +413,9 @@ def heldout(P, evals, Pfx, ks, restore="rms", direct=True):
         add("native", lg_ref, lp_ref, top, cont)
         Ks, Vs = P.src_kv(pre)
         for k in ks:
-            add(f"map_k{k}", P.T(input_ids=cont, past_key_values=core.build_cache(*P.mapped(Ks, Vs, k, restore), P.ct, P.st)).logits, lp_ref, top, cont)
+            add(f"map_k{k}", P.T(input_ids=cont, **core.ckw(core.build_cache(*P.mapped(Ks, Vs, k, restore), P.ct, P.st))).logits, lp_ref, top, cont)
         if direct and (P.Hs, P.Ds) == (P.Ht, P.Dt):
-            add("direct", P.T(input_ids=cont, past_key_values=core.build_cache(*P.direct(Ks, Vs), P.ct, P.st)).logits, lp_ref, top, cont)
+            add("direct", P.T(input_ids=cont, **core.ckw(core.build_cache(*P.direct(Ks, Vs), P.ct, P.st))).logits, lp_ref, top, cont)
         add("nocontext", P.T(input_ids=cont).logits, lp_ref, top, cont)
     out = {}
     for n_, a in acc.items():

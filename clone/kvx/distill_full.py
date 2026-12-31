@@ -88,7 +88,7 @@ def kl_step(S, T, tm, ids, P, cs, ss, ct, st, kw, restore="rms", grad=True):
                 K = _map_layer(a["W"], a["b"], Xk, a["sel"], a["H"], a["D"], B, P, kwl, cc, ss_)
                 V = _map_layer(v["W"], v["b"], Xv, v["sel"], v["H"], v["D"], B, P, None, None, None)
             cache.update(K, V, l)
-        lg = T(input_ids=ids[:, P:], past_key_values=cache).logits.float()
+        lg = T(input_ids=ids[:, P:], **core.ckw(cache)).logits.float()
         kl = (lp_t.exp() * (lp_t - F.log_softmax(lg, -1))).sum(-1)  # [B, L-P]
     return kl.mean()
 

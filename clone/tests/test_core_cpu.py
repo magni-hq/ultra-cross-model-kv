@@ -229,7 +229,7 @@ def test_recompute_all_positions_equals_native():
     sel = torch.arange(P)[None].expand(B, P).contiguous()
     c = recompute_cache(m, ids[:, :P], K, V, sel, cos, sin)
     with torch.no_grad():
-        out = m(input_ids=ids[:, P:], past_key_values=c).logits
+        out = m(input_ids=ids[:, P:], **core.ckw(c)).logits
     assert torch.allclose(out, ref, atol=2e-2), (out - ref).abs().max()
 
 
@@ -243,7 +243,7 @@ def test_recompute_last_n_equals_tail_prefill():
     c1 = recompute_cache(m, ids, K, V, torch.arange(P - N, P)[None], cos, sin)
     c2 = core.build_cache(K[:, :, :, :P - N].contiguous(), V[:, :, :, :P - N].contiguous(), cos, sin)
     with torch.no_grad():
-        m(input_ids=ids[:, P - N:], past_key_values=c2)
+        m(input_ids=ids[:, P - N:], **core.ckw(c2))
     for (k1, v1), (k2, v2) in zip(core.cache_layers(c1), core.cache_layers(c2)):
         assert k1.shape == k2.shape
         assert torch.allclose(k1.float(), k2.float(), atol=2e-2) and torch.allclose(v1.float(), v2.float(), atol=2e-2)
