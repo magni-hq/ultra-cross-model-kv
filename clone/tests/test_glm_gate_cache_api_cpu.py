@@ -1,0 +1,77 @@
+"""glm_gate's indexer-cache helpers on both transformers cache APIs, without needing either transformers version:
+5.20-5.25 (update_indexer -> layer.indexer_keys) and 5.26+ (update_compressed_states -> layer.compressed_states)."""
+import importlib
+import os
+import sys
+
+import torch
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from kvx.glm_gate import indexer_keys, write_indexer  # noqa: E402
+
+
+class Old:  # 5.20-5.25 DynamicCache surface
+    def __init__(self):
+        self.calls = []
+
+    def update_indexer(self, k, layer):
+        self.calls.append((k, layer))
+        return k
+
+
+class New:  # 5.26+ DynamicCache surface; no update_indexer
+    def __init__(self):
+        self.calls = []
+
+    def update_compressed_states(self, states, layer_idx, attention_mask, query_length, **kw):
+        self.calls.append((states, layer_idx, attention_mask, query_length, kw))
+        return states
+
+
+class Lay:
+    pass
+
+
+def test_write_indexer_old_api():
+    c, k = Old(), torch.randn(1, 5, 4)
+    assert write_indexer(c, k, 3, 7, 12) is k
+    assert len(c.calls) == 1 and c.calls[0][0] is k and c.calls[0][1] == 3
+
+
+def test_write_indexer_new_api_counts_and_query_length():
+    c, k = New(), torch.randn(1, 5, 4)
+    assert write_indexer(c, k, 2, 7, 12) is k
+    states, layer, mask, q, kw = c.calls[0]
+    assert states is k and layer == 2 and q == 5 and kw == {}
+    assert mask.shape == (1, 13) and torch.equal(mask[0], torch.arange(13))  # counts 0..b, so past_groups = a
+    assert int(mask[0, 7]) == 7
+
+
+def test_write_indexer_prefers_old_api_when_both_exist():
+    class Both(Old, New):
+        pass
+
+    c = Both()
+    write_indexer(c, torch.randn(1, 2, 4), 0, 0, 2)
+    assert len(c.calls) == 1 and len(c.calls[0]) == 2  # update_indexer form
+
+
+def test_indexer_keys_reads_either_layer():
+    k = torch.randn(1, 6, 4)
+    old, new, none = Lay(), Lay(), Lay()
+    old.indexer_keys = k
+    new.compressed_states = {"indexer": k}
+    assert indexer_keys(old) is k and indexer_keys(new) is k and indexer_keys(none) is None
+    new.compressed_states = {}
+    assert indexer_keys(new) is None
+
+
+def test_spill_dir_env_override(monkeypatch):
+    import kvx.glm_gate as g
+
+    monkeypatch.setenv("KVX_GATE_SPILL", "/var/tmp/kvx_x")
+    try:
+        assert importlib.reload(g).SPILL == "/var/tmp/kvx_x"
+    finally:
+        monkeypatch.delenv("KVX_GATE_SPILL")
+        assert importlib.reload(g).SPILL == "/tmp/kvx_gate_feats"
