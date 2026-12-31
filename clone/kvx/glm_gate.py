@@ -440,6 +440,21 @@ def _tiny_glm(kind, seed, layers=4):
 
 
 def selfcheck():
+    """Run _selfcheck and put back every process-global it patches (kvx.fa._fa_func: ref kernel + FAProbe wrapper;
+    transformers.AutoTokenizer.from_pretrained: Tok stub), also when the gate or a check raises. A leaked patch
+    breaks later users in the same process (tests/test_hybrid_cpu.py, any kvx.fa caller)."""
+    import transformers
+    from kvx import fa
+    saved_fa = fa._fa_func
+    saved_tok = transformers.AutoTokenizer.__dict__["from_pretrained"]
+    try:
+        return _selfcheck()
+    finally:
+        fa._fa_func = saved_fa
+        transformers.AutoTokenizer.from_pretrained = saved_tok
+
+
+def _selfcheck():
     """CPU: tiny random GLM-4.7-Flash-like source and GLM-5.3-like (MLA + DSA) target, random maps; checks the direct
     cache writer against the override-forward path (kvx.hybrid.mapped_cache) and runs the whole gate flow."""
     import tempfile
