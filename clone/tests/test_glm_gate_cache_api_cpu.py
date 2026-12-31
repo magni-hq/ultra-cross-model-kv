@@ -1,6 +1,5 @@
 """glm_gate's indexer-cache helpers on both transformers cache APIs, without needing either transformers version:
 5.20-5.25 (update_indexer -> layer.indexer_keys) and 5.26+ (update_compressed_states -> layer.compressed_states)."""
-import importlib
 import os
 import sys
 
@@ -67,11 +66,15 @@ def test_indexer_keys_reads_either_layer():
 
 
 def test_spill_dir_env_override(monkeypatch):
+    # No importlib.reload: a reload would recompute SPILL under the test's env (losing a caller's KVX_GATE_SPILL)
+    # and reset module state such as LOG. spill_dir() is what SPILL is computed from at import.
     import kvx.glm_gate as g
 
+    caller = os.environ.get("KVX_GATE_SPILL")
+    assert g.SPILL == (caller or "/tmp/kvx_gate_feats") == g.spill_dir()
+    before = g.SPILL
     monkeypatch.setenv("KVX_GATE_SPILL", "/var/tmp/kvx_x")
-    try:
-        assert importlib.reload(g).SPILL == "/var/tmp/kvx_x"
-    finally:
-        monkeypatch.delenv("KVX_GATE_SPILL")
-        assert importlib.reload(g).SPILL == "/tmp/kvx_gate_feats"
+    assert g.spill_dir() == "/var/tmp/kvx_x"
+    monkeypatch.delenv("KVX_GATE_SPILL")
+    assert g.spill_dir() == "/tmp/kvx_gate_feats"
+    assert g.SPILL == before  # module state untouched

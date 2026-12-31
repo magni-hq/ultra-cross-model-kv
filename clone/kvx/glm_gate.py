@@ -54,7 +54,12 @@ def mem(stage):
     return info
 
 
-SPILL = os.environ.get("KVX_GATE_SPILL", "/tmp/kvx_gate_feats")  # local-disk feature spill; override per run/host
+def spill_dir():
+    """Local-disk feature spill dir: KVX_GATE_SPILL if set, else /tmp/kvx_gate_feats (override per run/host)."""
+    return os.environ.get("KVX_GATE_SPILL", "/tmp/kvx_gate_feats")
+
+
+SPILL = spill_dir()
 
 
 def ensure_pkgs():
