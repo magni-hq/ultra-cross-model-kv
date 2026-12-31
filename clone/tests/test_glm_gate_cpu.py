@@ -11,8 +11,9 @@ def _globals():
     return fa._fa_func, transformers.AutoTokenizer.__dict__["from_pretrained"]
 
 
-def test_glm_gate_selfcheck():
+def test_glm_gate_selfcheck(monkeypatch, tmp_path):
     from kvx import glm_gate
+    monkeypatch.setattr(glm_gate, "SPILL", str(tmp_path / "spill"))  # feature spill goes to pytest's tmp, not /tmp
     before = _globals()
     assert glm_gate.main(["--selfcheck", "1"]) == 0
     # the selfcheck stubs the tokenizer loader and kvx.fa's kernel lookup; later tests (test_hybrid_cpu) need the real ones
@@ -20,8 +21,9 @@ def test_glm_gate_selfcheck():
     assert after[0] is before[0] and after[1] is before[1]
 
 
-def test_glm_gate_selfcheck_restores_globals_when_gate_raises(monkeypatch):
+def test_glm_gate_selfcheck_restores_globals_when_gate_raises(monkeypatch, tmp_path):
     from kvx import glm_gate
+    monkeypatch.setattr(glm_gate, "SPILL", str(tmp_path / "spill"))
     before = _globals()
 
     def boom(ns):  # reached only after the selfcheck patched both globals
