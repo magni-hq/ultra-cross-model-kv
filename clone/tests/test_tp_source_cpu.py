@@ -3,6 +3,9 @@
 and n % Hkv == 0 (KV heads replicated across ranks, the Qwen2.5-3B case);
 (2) the connector with src_tp=1 under TP=2 maps exactly what TP=1 maps (rank outputs joined along heads), kv and kvcat.
 Run: pytest -q tests/test_tp_source_cpu.py"""
+from kvx.testenv import cpu_test_env  # spawned workers never load conftest
+
+cpu_test_env()
 import os
 os.environ.setdefault("TRITON_INTERPRET", "1")  # before triton is imported
 import socket

@@ -1,19 +1,9 @@
-"""Shared pytest setup for clone/ (tests, research, tools).
-
-CPU runs execute the Triton kernels in interpreter mode. Triton reads
-TRITON_INTERPRET when a module with @triton.jit is imported, so setting it
-inside a test (test_core_cpu, test_tp_source_cpu) is too late once any earlier
-test module has imported kvx.triton_kernels. Set it here, before collection,
-and only when no CUDA device exists, so GPU runs keep the compiled path.
-"""
+"""Shared pytest setup for clone/ (tests, research, tools): CPU-only hosts run triton in interpreter mode and
+transformers' torch reference path for linear attention. See kvx/testenv.py."""
 import os
+import sys
 
-try:
-    import torch
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from kvx.testenv import cpu_test_env  # noqa: E402
 
-    _cuda = torch.cuda.is_available()
-except Exception:  # torch missing or broken: nothing to compile on
-    _cuda = False
-
-if not _cuda:
-    os.environ.setdefault("TRITON_INTERPRET", "1")
+cpu_test_env()
