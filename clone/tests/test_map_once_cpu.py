@@ -1,24 +1,11 @@
 """CPU test of the hybrid connector's map_once scheduler logic (multi-turn: map a conversation's first prompt once,
 append later turns natively). vLLM is stubbed when it is not installed."""
 import importlib
-import logging
-import sys
-import types
 
 
 def _connector_class():
-    try:
-        import vllm  # noqa: F401
-    except ImportError:
-        names = ["vllm", "vllm.distributed", "vllm.distributed.kv_transfer", "vllm.distributed.kv_transfer.kv_connector",
-                 "vllm.distributed.kv_transfer.kv_connector.v1", "vllm.distributed.kv_transfer.kv_connector.v1.base",
-                 "vllm.logger"]
-        for n in names:
-            sys.modules.setdefault(n, types.ModuleType(n))
-        base = sys.modules["vllm.distributed.kv_transfer.kv_connector.v1.base"]
-        for k in ("KVConnectorBase_V1", "KVConnectorMetadata", "KVConnectorRole", "SupportsHMA"):
-            setattr(base, k, type(k, (), {}))
-        sys.modules["vllm.logger"].init_logger = logging.getLogger
+    from tests import vllm_stub
+    vllm_stub.install()
     return importlib.import_module("kvx.vllm_hybrid_connector").HybridCrossModelConnector
 
 

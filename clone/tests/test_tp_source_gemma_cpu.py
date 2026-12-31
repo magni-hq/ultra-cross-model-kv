@@ -79,6 +79,8 @@ def test_sharded_gemma_source_matches_whole(tmp_path, world, keqv):
 
 def _connector(d, mp_path, rank, world, src_tp):
     from kvx import hybrid
+    from tests import vllm_stub
+    vllm_stub.install()  # no-op when the real vLLM is installed
     from kvx.vllm_gemma_connector import GemmaCrossModelConnector
     if not getattr(hybrid.load, "_fp32", False):  # fp32 source in both arms: bf16 all-reduce order is not the test
         _load = hybrid.load
@@ -167,6 +169,8 @@ def test_gemma_chunked_cached_taps_equal_whole(chunk):
 def test_gemma_connector_chunked_write_equals_one_pass(tmp_path):
     """_write_requests with src_chunk (token-chunked source + per-chunk map/write) fills the paged caches exactly like
     the one-pass write: sliding layers only their last window, global layers every token, null block untouched."""
+    from tests import vllm_stub
+    vllm_stub.install()  # no-op when the real vLLM is installed
     from kvx.vllm_gemma_connector import GemmaMeta, _GReq
     dec = _tiny(False)
     d = str(tmp_path / "g4")

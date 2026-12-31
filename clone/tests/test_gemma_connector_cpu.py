@@ -29,6 +29,8 @@ def _tiny(tmp):
 
 def test_gemma_connector_identity_maps_reproduce_target_cache(tmp_path):
     from kvx import hybrid, core
+    from tests import vllm_stub
+    vllm_stub.install()  # no-op when the real vLLM is installed
     from kvx.vllm_gemma_connector import GemmaCrossModelConnector
     m, d = _tiny(str(tmp_path))
     dec = hybrid.load(d, attn="eager", dtype=torch.float32)
@@ -65,6 +67,8 @@ def test_gemma_connector_paged_write_groups_and_window(tmp_path):
     blocks are vLLM's null block 0 and stay untouched); global layers get every token."""
     from types import SimpleNamespace as NS
     from kvx import hybrid
+    from tests import vllm_stub
+    vllm_stub.install()  # no-op when the real vLLM is installed
     from kvx.vllm_gemma_connector import GemmaCrossModelConnector, GemmaMeta, _GReq
     m, d = _tiny(str(tmp_path))
     dec = hybrid.load(d, attn="eager", dtype=torch.float32)
