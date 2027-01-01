@@ -24,6 +24,7 @@ pytest.importorskip("transformers.models.glm5_next")
 from transformers.models.glm5_next.configuration_glm5_next import Glm5NextTextConfig  # noqa: E402
 from transformers.models.glm5_next.modeling_glm5_next import Glm5NextTextModel  # noqa: E402
 
+from kvx import core  # noqa: E402
 from kvx import glm_rows as G  # noqa: E402
 from kvx import kda_rows as K  # noqa: E402
 from kvx import vllm_kda_mla_connector as C  # noqa: E402
@@ -231,7 +232,7 @@ def test_glm5next_connector_chunked_and_short_continuations_match_hf(splits):
     T = sum(splits)
     ids = torch.randint(1, 101, (1, T))
     out, full_taps = _record_glm5next_taps(m, ids)
-    hf_cache = out.past_key_values
+    hf_cache = core.out_cache(out)
 
     mla_bs, idx_bs = 4, 2
     kv_cfg = _make_glm5next_kv_cache_config(mla_bs=mla_bs, idx_bs=idx_bs, kpool=4)
@@ -332,8 +333,8 @@ def test_kda_conv_sd_ds_and_num_spec_padding(dim_first, num_spec):
 
     for l in (0, 2):
         conv_c, ssm_c = kv_caches[f"model.layers.{l}.self_attn"]
-        hf_conv = out.past_key_values.layers[l].conv_states[0][0]
-        hf_S = out.past_key_values.layers[l].recurrent_states[0][0]
+        hf_conv = core.out_cache(out).layers[l].conv_states[0][0]
+        hf_S = core.out_cache(out).layers[l].recurrent_states[0][0]
         kw1 = m.layers[l].self_attn.conv_kernel_size - 1
         if dim_first:
             assert torch.allclose(conv_c[2, :, :kw1], hf_conv[:, -kw1:].float(), atol=1e-5)

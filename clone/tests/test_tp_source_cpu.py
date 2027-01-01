@@ -53,8 +53,8 @@ def _worker(rank, world, port, kind, hkv, d, out):
     with torch.no_grad():
         o = m(input_ids=ids, use_cache=True)
     tp = m._kvx_tp
-    ks = [gather_heads(k[0], world, None, tp["rep"], 0) for k, _ in core.cache_layers(o.past_key_values)]
-    vs = [gather_heads(v[0], world, None, tp["rep"], 0) for _, v in core.cache_layers(o.past_key_values)]
+    ks = [gather_heads(k[0], world, None, tp["rep"], 0) for k, _ in core.cache_layers(core.out_cache(o))]
+    vs = [gather_heads(v[0], world, None, tp["rep"], 0) for _, v in core.cache_layers(core.out_cache(o))]
     if rank == 0:
         torch.save({"logits": o.logits, "k": ks, "v": vs, "ids": ids}, os.path.join(d, out))
     dist.destroy_process_group()
@@ -68,7 +68,7 @@ def test_sharded_source_matches_whole(tmp_path, kind, hkv):
     with torch.no_grad():
         o = m(input_ids=r["ids"], use_cache=True)
     assert torch.allclose(r["logits"], o.logits, atol=1e-4), (r["logits"] - o.logits).abs().max()
-    for (k, v), k2, v2 in zip(core.cache_layers(o.past_key_values), r["k"], r["v"]):
+    for (k, v), k2, v2 in zip(core.cache_layers(core.out_cache(o)), r["k"], r["v"]):
         assert k2.shape == k[0].shape
         assert torch.allclose(k2, k[0], atol=1e-5) and torch.allclose(v2, v[0], atol=1e-5)
 
@@ -468,7 +468,7 @@ def test_lean_source_matches_hf(kind, chunk):
     cos, sin = core.rope_cos_sin(m, 40, "cpu")
     with torch.no_grad():
         o = m(input_ids=ids[None], use_cache=True)
-    ref = core.cache_layers(o.past_key_values)
+    ref = core.cache_layers(core.out_cache(o))
     out = LeanSource(m).forward(ids, cos, sin, sdpa_attn, chunk=chunk)
     for (K, V), (k, v) in zip(out, ref):
         assert torch.allclose(K, core.unrope(k, cos, sin), atol=1e-4), (K - core.unrope(k, cos, sin)).abs().max()

@@ -272,6 +272,16 @@ def verdict(arms, n_needles):
     return dict(passed=all(c["ok"] for c in checks.values()), checks=checks, n_needles=n_needles)
 
 
+def _write_result(res, out_path, t0):
+    """Write the gate result json and its .log.txt beside it; both files are closed before return."""
+    res["t_total_s"] = time.time() - t0
+    res["log"] = LOG[-400:]
+    with open(out_path, "w") as f:
+        json.dump(res, f, indent=1, default=str)
+    with open(out_path.replace(".json", "") + ".log.txt", "w") as f:
+        f.write("\n".join(LOG) + "\n")
+
+
 def gate(a):
     import torch
     from kvx import hybrid
@@ -283,12 +293,7 @@ def gate(a):
     res = dict(args=vars(a), pass_rule=PASS, complete=False, arms={}, prompts=[])
 
     def save():
-        res["t_total_s"] = time.time() - t0
-        res["log"] = LOG[-400:]
-        with open(out_path, "w") as f:
-            json.dump(res, f, indent=1, default=str)
-        with open(out_path.replace(".json", "") + ".log.txt", "w") as f:
-            f.write("\n".join(LOG) + "\n")
+        _write_result(res, out_path, t0)
         if a.commit:
             try:
                 import modal

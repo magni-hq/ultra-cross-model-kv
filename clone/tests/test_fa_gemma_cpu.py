@@ -53,5 +53,5 @@ def test_vllm_fa_gemma_source_matches_eager(kind, monkeypatch):
     with torch.no_grad():
         out = m(input_ids=ids, use_cache=True)
     assert torch.allclose(out.logits, ref.logits, atol=1e-4), (out.logits - ref.logits).abs().max()
-    for (k1, v1), (k2, v2) in zip(core.cache_layers(out.past_key_values), core.cache_layers(ref.past_key_values)):
+    for (k1, v1), (k2, v2) in zip(core.cache_layers(core.out_cache(out)), core.cache_layers(core.out_cache(ref))):
         assert torch.allclose(k1, k2, atol=1e-4) and torch.allclose(v1, v2, atol=1e-4)

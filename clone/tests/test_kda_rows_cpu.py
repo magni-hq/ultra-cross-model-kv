@@ -9,6 +9,7 @@ pytest.importorskip("transformers.models.glm5_next")
 from transformers.models.glm5_next.configuration_glm5_next import Glm5NextTextConfig  # noqa: E402
 from transformers.models.glm5_next.modeling_glm5_next import Glm5NextTextModel  # noqa: E402
 
+from kvx import core  # noqa: E402
 from kvx import kda_rows as K  # noqa: E402
 
 TAPS = {"q": "q_proj", "k": "k_proj", "v": "v_proj", "b": "b_proj", "f_a": "forget_gate.f_a_proj"}
@@ -75,7 +76,7 @@ def test_state_from_taps_matches_hf_cache_after_prefill():
     out, taps = _forward_taps(m, ids)
     for l in _kda(m):
         got = K.layer_state(m.layers[l].self_attn, taps[l])
-        conv, S = _native(out.past_key_values, l)
+        conv, S = _native(core.out_cache(out), l)
         kw1 = got["conv"].shape[1]
         assert torch.allclose(got["conv"], conv[:, -kw1:].float(), atol=1e-6), l
         assert _close(got["S"], S), (l, (got["S"] - S).abs().max())
@@ -87,12 +88,12 @@ def test_state_continues_across_a_split_like_hf():
     ids = torch.randint(1, 101, (1, 40))
     P = 26
     out1, t1 = _forward_taps(m, ids[:, :P])
-    out2, t2 = _forward_taps(m, ids[:, P:], cache=out1.past_key_values)
+    out2, t2 = _forward_taps(m, ids[:, P:], cache=core.out_cache(out1))
     for l in _kda(m):
         attn = m.layers[l].self_attn
         a = K.layer_state(attn, t1[l])
         b = K.layer_state(attn, {**t2[l], "q": t2[l]["q"][-3:]}, conv=a["conv"], S=a["S"])  # q tail only
-        conv, S = _native(out2.past_key_values, l)
+        conv, S = _native(core.out_cache(out2), l)
         assert torch.allclose(b["conv"], conv[:, -b["conv"].shape[1]:].float(), atol=1e-6), l
         assert _close(b["S"], S), (l, (b["S"] - S).abs().max())
 
@@ -106,7 +107,7 @@ def test_injected_state_reproduces_native_continuation_and_wrong_taps_do_not():
 
     def cont(edit):
         _, again = _forward_taps(m, ids[:, :P])  # a fresh native cache to overwrite
-        cache = _.past_key_values
+        cache = core.out_cache(_)
         for l in _kda(m):
             st = K.layer_state(m.layers[l].self_attn, edit(taps[l]))
             lay = cache.layers[l]
@@ -136,11 +137,11 @@ def test_short_continuation_reads_the_carried_conv_state(P):
     m = _tiny(1)
     ids = torch.randint(1, 101, (1, 40))
     out1, t1 = _forward_taps(m, ids[:, :P])
-    out2, t2 = _forward_taps(m, ids[:, P:], cache=out1.past_key_values)
+    out2, t2 = _forward_taps(m, ids[:, P:], cache=core.out_cache(out1))
     for l in _kda(m):
         attn = m.layers[l].self_attn
         a = K.layer_state(attn, t1[l])
         b = K.layer_state(attn, t2[l], conv=a["conv"], S=a["S"])
-        conv, S = _native(out2.past_key_values, l)
+        conv, S = _native(core.out_cache(out2), l)
         assert torch.allclose(b["conv"], conv[:, -b["conv"].shape[1]:].float(), atol=1e-6), l
         assert _close(b["S"], S), (l, (b["S"] - S).abs().max())

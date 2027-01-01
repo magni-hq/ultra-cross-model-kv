@@ -52,7 +52,7 @@ def test_gemma_connector_identity_maps_reproduce_target_cache(tmp_path):
     ids = torch.randint(0, 97, (1, 20))
     with torch.no_grad():
         o = m(input_ids=ids, use_cache=True)
-    ref = core.cache_layers(o.past_key_values)
+    ref = core.cache_layers(core.out_cache(o))
     feats = c._features(ids)
     for t in range(len(m.model.layers)):
         K, V = c._map_layer(t, feats, 20)
