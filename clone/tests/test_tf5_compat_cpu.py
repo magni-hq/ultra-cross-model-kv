@@ -1,6 +1,6 @@
 """CPU tests for the transformers 5.20 <-> 5.26 compatibility layer: the cache kwarg name (core._cache_kw / ckw /
 call_cache / out_cache), place_on's hooks, TextLM.forward's dual kwarg and dual output, apply_yarn's two config
-styles, and glm_gate.snapshot closing the refs file. No module is reloaded: each test calls the function directly."""
+styles, and glm_gate.snapshot / glm_gate.mem closing the files they read. No module is reloaded: each test calls the function directly."""
 import dataclasses
 import gc
 import sys
@@ -277,3 +277,177 @@ def test_snapshot_missing_raises(tmp_path):
     (tmp_path / "models--org--m" / "snapshots").mkdir(parents=True)
     with pytest.raises(FileNotFoundError):
         glm_gate.snapshot("org/m", root=str(tmp_path))
+
+
+# ---------------------------------------------------------------- falsy caches, precedence, non-dataclass outputs
+
+class _Falsy:
+    """A cache object that is falsy (like an empty transformers DynamicCache: __len__ == 0)."""
+
+    def __len__(self):
+        return 0
+
+
+def _falsy_caches():
+    from transformers import DynamicCache
+    d = DynamicCache()
+    assert not d  # the reason every cache test must be `is not None`
+    return [d, _Falsy()]
+
+
+@pytest.mark.parametrize("kw", ["cache", "past_key_values"])
+def test_call_cache_returns_falsy_cache(monkeypatch, kw):
+    monkeypatch.setattr(core, "CACHE_KW", kw)
+    for c in _falsy_caches():
+        assert core.call_cache({"cache": c}) is c
+        assert core.call_cache({"past_key_values": c}) is c
+        assert core.call_cache({"cache": None, "past_key_values": c}) is c
+        assert core.call_cache({"past_key_values": None, "cache": c}) is c
+
+
+@pytest.mark.parametrize("kw", ["cache", "past_key_values"])
+def test_call_cache_both_set_installed_name_wins(monkeypatch, kw):
+    monkeypatch.setattr(core, "CACHE_KW", kw)
+    a, b = object(), object()
+    want = a if kw == "cache" else b
+    assert core.call_cache({"cache": a, "past_key_values": b}) is want
+    assert core.call_cache({"past_key_values": b, "cache": a}) is want
+
+
+def test_out_cache_returns_falsy_cache():
+    for c in _falsy_caches():
+        assert core.out_cache(SimpleNamespace(cache=c, past_key_values="other")) is c
+        assert core.out_cache(SimpleNamespace(past_key_values=c)) is c
+        assert core.out_cache(_OutCache(cache=c)) is c
+
+
+class _OutCacheStrict(_OutCache):
+    """A transformers 5.26 style output: `cache` field plus a deprecated past_key_values alias that logs on read."""
+
+    @property
+    def past_key_values(self):
+        raise AssertionError("read the deprecated past_key_values alias of a 5.26 output")
+
+
+_OutCacheStrict = dataclasses.dataclass(_OutCacheStrict)
+
+
+def test_out_cache_never_reads_deprecated_alias_on_cache_dataclass():
+    assert core.out_cache(_OutCacheStrict(cache=None)) is None
+    c = object()
+    assert core.out_cache(_OutCacheStrict(cache=c)) is c
+
+
+def test_out_cache_installed_output_no_deprecation_log(caplog):
+    from transformers.modeling_outputs import BaseModelOutputWithPast as O
+    caplog.set_level("DEBUG")
+    o = O(last_hidden_state=torch.zeros(1))
+    assert core.out_cache(o) is None
+    assert not [r for r in caplog.records if "deprecated" in r.getMessage()], [r.getMessage() for r in caplog.records]
+
+
+def test_out_cache_non_dataclass_output_falls_back():
+    class Plain:  # has a `cache` attribute but is not a dataclass: cache=None must fall through to past_key_values
+        cache = None
+
+        def __init__(self, pkv):
+            self.past_key_values = pkv
+
+    b = object()
+    assert core.out_cache(Plain(b)) is b
+
+
+def test_cache_kw_non_dataclass_output_class(monkeypatch):
+    m = types.ModuleType("transformers.modeling_outputs")
+
+    class BaseModelOutputWithPast:  # a `cache` attribute but no dataclass fields -> not the 5.26 output
+        cache = None
+        past_key_values = None
+
+    m.BaseModelOutputWithPast = BaseModelOutputWithPast
+    monkeypatch.setitem(sys.modules, "transformers.modeling_outputs", m)
+    assert core._cache_kw() == "past_key_values"
+
+
+@pytest.mark.parametrize("kw", ["cache", "past_key_values"])
+@pytest.mark.parametrize("out_field", ["cache", "past_key_values"])
+def test_place_on_moves_falsy_cache(monkeypatch, kw, out_field):
+    monkeypatch.setattr(core, "CACHE_KW", kw)
+    moved = []
+    monkeypatch.setattr(core, "_move_cache", lambda c, dev: moved.append((c, str(dev))))
+    m = core.place_on(_Echo(out_field), "cpu", "meta")
+    x = torch.ones(1, 3, dtype=torch.long)
+    for c in _falsy_caches():
+        moved.clear()
+        m(input_ids=x, cache=None, past_key_values=c)
+        assert [(o is c, d) for o, d in moved] == [(True, "cpu"), (True, "meta")]
+
+
+@pytest.mark.parametrize("kw", ["cache", "past_key_values"])
+@pytest.mark.parametrize("out_cls", [_OutCache, _OutPkv])
+def test_textlm_forward_passes_falsy_cache(monkeypatch, kw, out_cls):
+    monkeypatch.setattr(core, "CACHE_KW", kw)
+    lm, inner = _textlm(out_cls)
+    x = torch.ones(1, 2, dtype=torch.long)
+    for c in _falsy_caches():
+        for call in ({"past_key_values": c}, {"cache": c}, {"cache": None, "past_key_values": c}):
+            inner.calls.clear()
+            out = lm(input_ids=x, **call)
+            assert inner.calls[0][kw] is c
+            assert out.cache[1] is c and out.past_key_values[1] is c
+
+
+@pytest.mark.parametrize("kw", ["cache", "past_key_values"])
+def test_textlm_forward_both_set_installed_name_wins(monkeypatch, kw):
+    monkeypatch.setattr(core, "CACHE_KW", kw)
+    lm, inner = _textlm(_OutPkv)
+    a, b = object(), object()
+    lm(input_ids=torch.ones(1, 2, dtype=torch.long), cache=a, past_key_values=b)
+    assert inner.calls[0][kw] is (a if kw == "cache" else b)
+
+
+class _InnerPlain(torch.nn.Module):
+    """Inner model whose output is not a dataclass (a namespace with cache=None and past_key_values set)."""
+
+    def forward(self, input_ids=None, **kw):
+        return SimpleNamespace(last_hidden_state=torch.ones(1, input_ids.shape[1], 4), cache=None,
+                               past_key_values=("out", core.call_cache(kw)))
+
+
+def test_textlm_forward_reads_non_dataclass_output():
+    lm, _ = _textlm(_OutPkv)
+    lm.model = _InnerPlain()
+    obj = object()
+    out = lm(input_ids=torch.ones(1, 2, dtype=torch.long), past_key_values=obj)
+    assert out.cache == ("out", obj) and out.past_key_values == ("out", obj)
+
+
+def test_textlm_forward_cache_dataclass_never_reads_alias():
+    lm, _ = _textlm(_OutCacheStrict)
+    out = lm(input_ids=torch.ones(1, 2, dtype=torch.long))
+    assert out.cache == ("out", None) and out.past_key_values == ("out", None)
+
+
+# ---------------------------------------------------------------- glm_gate.mem cgroup read
+
+def test_mem_reads_cgroup_file_and_closes_it(tmp_path, monkeypatch):
+    v2, v1 = tmp_path / "memory.current", tmp_path / "memory.usage_in_bytes"
+    v1.write_text("3000000000\n")
+    monkeypatch.setattr(glm_gate, "CGROUP_MEM", (str(v2), str(v1)))  # v2 absent -> v1
+    leaks = []
+    monkeypatch.setattr(sys, "unraisablehook", lambda u: leaks.append(u))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", ResourceWarning)
+        info = glm_gate.mem("t")
+        gc.collect()
+    assert "err" not in info, info
+    assert info["cgroup_gb"] == 3.0
+    assert not [u for u in leaks if isinstance(u.exc_value, ResourceWarning)], leaks
+    v2.write_text("2000000000\n")  # v2 present -> v2 wins
+    assert glm_gate.mem("t")["cgroup_gb"] == 2.0
+
+
+def test_mem_without_cgroup_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(glm_gate, "CGROUP_MEM", (str(tmp_path / "a"), str(tmp_path / "b")))
+    info = glm_gate.mem("t")
+    assert "err" not in info and "cgroup_gb" not in info

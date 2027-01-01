@@ -67,7 +67,8 @@ def ckw(c):
 
 def call_cache(kwargs):
     """The cache a model call was given: the first non-None of `cache` / `past_key_values` (callers pass either
-    name; an explicit `cache=None` must not hide a `past_key_values` object)."""
+    name; an explicit `cache=None` must not hide a `past_key_values` object). When both are set, the installed
+    transformers' name (CACHE_KW) wins. Tests are `is not None`: an empty DynamicCache() is falsy but is a cache."""
     for k in (CACHE_KW, "cache", "past_key_values"):
         c = kwargs.get(k)
         if c is not None:
@@ -76,7 +77,11 @@ def call_cache(kwargs):
 
 
 def out_cache(out):
-    """The cache on a model output: the `cache` field once transformers renamed it (5.26), else past_key_values."""
+    """The cache on a model output. A transformers output dataclass with a `cache` field (5.26): that field, even when
+    None, and never the deprecated `past_key_values` alias (reading it logs a deprecation). Any other output (older
+    transformers, TextLM's namespace): `cache` if set, else `past_key_values`."""
+    if "cache" in getattr(type(out), "__dataclass_fields__", {}):
+        return out.cache
     c = getattr(out, "cache", None)
     return c if c is not None else getattr(out, "past_key_values", None)
 

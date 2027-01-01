@@ -17,8 +17,8 @@ class TextLM(torch.nn.Module):
 
     def forward(self, input_ids=None, past_key_values=None, use_cache=True, logits_to_keep=0,
                 output_hidden_states=False, cache=None, **kw):
-        from .core import ckw
-        c = cache if cache is not None else past_key_values  # callers pass either name (core.ckw picks per version)
+        from .core import call_cache, ckw, out_cache
+        c = call_cache({"cache": cache, "past_key_values": past_key_values})  # callers pass either name
         out = self.model(input_ids=input_ids, **ckw(c), use_cache=use_cache,
                          output_hidden_states=output_hidden_states, **kw)
         h = out.last_hidden_state
@@ -28,7 +28,7 @@ class TextLM(torch.nn.Module):
         cap = getattr(self.config, "final_logit_softcapping", None)
         if cap:
             logits = torch.tanh(logits / cap) * cap
-        oc = getattr(out, "cache", None) if "cache" in getattr(type(out), "__dataclass_fields__", {}) else out.past_key_values
+        oc = out_cache(out)
         return SimpleNamespace(logits=logits, past_key_values=oc, cache=oc,
                                hidden_states=getattr(out, "hidden_states", None))
 

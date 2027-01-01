@@ -39,6 +39,9 @@ def log(*a):
     print(LOG[-1], flush=True)
 
 
+CGROUP_MEM = ("/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory/memory.usage_in_bytes")  # cgroup v2, v1
+
+
 def mem(stage):
     """Log host memory (RSS, MemAvailable, page cache, cgroup usage) and /tmp disk free at a stage."""
     import shutil
@@ -48,7 +51,7 @@ def mem(stage):
         info["rss_gb"] = int(st.split("VmRSS:")[1].split()[0]) / 1e6
         mi = {l.split(":")[0]: int(l.split()[1]) for l in _read("/proc/meminfo").splitlines() if ":" in l}
         info.update(avail_gb=mi.get("MemAvailable", 0) / 1e6, cached_gb=mi.get("Cached", 0) / 1e6)
-        for f in ("/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory/memory.usage_in_bytes"):
+        for f in CGROUP_MEM:
             if os.path.exists(f):
                 info["cgroup_gb"] = int(_read(f)) / 1e9
                 break
