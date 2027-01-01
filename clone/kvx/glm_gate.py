@@ -55,8 +55,9 @@ def mem(stage):
 
 
 def spill_dir():
-    """Local-disk feature spill dir: KVX_GATE_SPILL if set, else /tmp/kvx_gate_feats (override per run/host)."""
-    return os.environ.get("KVX_GATE_SPILL", "/tmp/kvx_gate_feats")
+    """Local-disk feature spill dir: KVX_GATE_SPILL if set and non-empty, else /tmp/kvx_gate_feats (override per
+    run/host). An empty value counts as unset: os.makedirs("") raises FileNotFoundError."""
+    return os.environ.get("KVX_GATE_SPILL") or "/tmp/kvx_gate_feats"
 
 
 SPILL = spill_dir()
@@ -446,16 +447,21 @@ def _tiny_glm(kind, seed, layers=4):
 
 def selfcheck():
     """Run _selfcheck and put back every process-global it patches (kvx.fa._fa_func: ref kernel + FAProbe wrapper;
-    transformers.AutoTokenizer.from_pretrained: Tok stub), also when the gate or a check raises. A leaked patch
-    breaks later users in the same process (tests/test_hybrid_cpu.py, any kvx.fa caller)."""
+    kvx.fa.WINDOW / FP8 / STATS: set by use_vllm_fa and the probe; transformers.AutoTokenizer.from_pretrained: Tok
+    stub), also when the gate or a check raises. A leaked patch breaks later users in the same process
+    (tests/test_hybrid_cpu.py align tests got 'Tok' object is not callable; any kvx.fa caller got WINDOW=8)."""
+    import copy
     import transformers
     from kvx import fa
-    saved_fa = fa._fa_func
+    saved_fa, saved_window, saved_fp8 = fa._fa_func, fa.WINDOW, fa.FP8
+    saved_stats = copy.deepcopy(fa.STATS)
     saved_tok = transformers.AutoTokenizer.__dict__["from_pretrained"]
     try:
         return _selfcheck()
     finally:
-        fa._fa_func = saved_fa
+        fa._fa_func, fa.WINDOW, fa.FP8 = saved_fa, saved_window, saved_fp8
+        fa.STATS.clear()
+        fa.STATS.update(saved_stats)
         transformers.AutoTokenizer.from_pretrained = saved_tok
 
 
@@ -550,9 +556,7 @@ def _selfcheck():
         def decode(self, t):
             return " ".join(map(str, t))
     import transformers
-    # restore the real loader after the gate: a leaked stub breaks every later AutoTokenizer user in the process
-    # (tests/test_hybrid_cpu.py align tests got 'Tok' object is not callable when run after this selfcheck)
-    orig = transformers.AutoTokenizer.__dict__["from_pretrained"]
+    # selfcheck() puts the real loader back (also when the gate raises)
     transformers.AutoTokenizer.from_pretrained = staticmethod(lambda *x, **k: Tok())
     prompts = [dict(kind="long", ids=torch.randint(3, 101, (60,)).tolist(), cont=torch.randint(3, 101, (8,)).tolist()),
                dict(kind="needle", ids=torch.randint(3, 101, (60,)).tolist(), answer="7", depth=0.5)]
@@ -561,10 +565,7 @@ def _selfcheck():
                             map_chunk=11, src_chunk=10 ** 9, per_gpu_gib=1, vol_root=f"{root}/vol", commit=0,
                             max_long=0, max_needles=0, selfcheck=1, _prompts=prompts, _src_path=f"{root}/src",
                             _tgt_path=f"{root}/tgt")
-    try:
-        r = gate(ns)
-    finally:
-        transformers.AutoTokenizer.from_pretrained = orig
+    r = gate(ns)
     assert r["complete"] and isinstance(r["verdict"], dict), r.get("verdict")
     log("SELFCHECK OK", json.dumps(r["verdict"]["checks"], default=str)[:300])
 

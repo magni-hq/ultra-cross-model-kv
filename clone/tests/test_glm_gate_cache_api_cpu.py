@@ -3,6 +3,7 @@
 import os
 import sys
 
+import pytest
 import torch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -78,3 +79,25 @@ def test_spill_dir_env_override(monkeypatch):
     monkeypatch.delenv("KVX_GATE_SPILL")
     assert g.spill_dir() == "/tmp/kvx_gate_feats"
     assert g.SPILL == before  # module state untouched
+
+
+def test_spill_dir_empty_env_is_unset(monkeypatch):
+    import kvx.glm_gate as g
+    monkeypatch.setenv("KVX_GATE_SPILL", "")
+    assert g.spill_dir() == "/tmp/kvx_gate_feats"  # "" would make os.makedirs(SPILL) raise FileNotFoundError
+
+
+@pytest.mark.parametrize("env", ["/var/tmp/kvx_isolated", "", None])
+def test_spill_import_time_wiring(env, tmp_path):
+    # SPILL is computed at import: check it in a fresh interpreter (no reload in this process)
+    import subprocess
+    import sys
+    clone = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    e = {k: v for k, v in os.environ.items() if k != "KVX_GATE_SPILL"}
+    if env is not None:
+        e["KVX_GATE_SPILL"] = env
+    e["PYTHONPATH"] = os.pathsep.join([clone, os.path.join(clone, "..", "src")] + [e["PYTHONPATH"]] * ("PYTHONPATH" in e))
+    out = subprocess.run([sys.executable, "-c", "import kvx.glm_gate as g; print(g.SPILL)"], env=e, cwd=tmp_path,
+                         capture_output=True, text=True, timeout=300)
+    assert out.returncode == 0, out.stderr[-2000:]
+    assert out.stdout.strip().splitlines()[-1] == (env or "/tmp/kvx_gate_feats")
