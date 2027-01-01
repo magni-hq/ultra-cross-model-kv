@@ -55,7 +55,8 @@ def run_one(row, timeout=15):
 
 
 def main(src, dst, workers=8):
-    rows = [json.loads(l) for l in open(src)]
+    with open(src) as f:
+        rows = [json.loads(l) for l in f]
     rows = [r for r in rows if r["kind"] == "code"]
     with ThreadPoolExecutor(workers) as ex:
         res = list(ex.map(run_one, rows))

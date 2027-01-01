@@ -59,7 +59,8 @@ def test_exec_code():
             for r in (he, bad, body, mb, loop):
                 f.write(json.dumps(r) + "\n")
         exec_code.main(src, dst)
-        got = {json.loads(l)["id"]: json.loads(l)["score"] for l in open(dst)}
+        with open(dst) as f:
+            got = {json.loads(l)["id"]: json.loads(l)["score"] for l in f}
     assert got == {"h": 1.0, "hb": 0.0, "hc": 1.0, "m": 1.0, "ml": 0.0}
 
 

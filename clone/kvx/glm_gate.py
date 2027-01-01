@@ -28,6 +28,11 @@ PASS = dict(needle_hits_drop=1, top1_drop=0.05, nll_rise=0.05)
 LOG = []
 
 
+def _read(p):
+    with open(p) as f:
+        return f.read()
+
+
 def log(*a):
     s = " ".join(str(x) for x in a)
     LOG.append(f"[{time.strftime('%H:%M:%S', time.gmtime())}Z] {s}")
@@ -39,13 +44,13 @@ def mem(stage):
     import shutil
     info = {}
     try:
-        st = open("/proc/self/status").read()
+        st = _read("/proc/self/status")
         info["rss_gb"] = int(st.split("VmRSS:")[1].split()[0]) / 1e6
-        mi = {l.split(":")[0]: int(l.split()[1]) for l in open("/proc/meminfo") if ":" in l}
+        mi = {l.split(":")[0]: int(l.split()[1]) for l in _read("/proc/meminfo").splitlines() if ":" in l}
         info.update(avail_gb=mi.get("MemAvailable", 0) / 1e6, cached_gb=mi.get("Cached", 0) / 1e6)
         for f in ("/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory/memory.usage_in_bytes"):
             if os.path.exists(f):
-                info["cgroup_gb"] = int(open(f).read()) / 1e9
+                info["cgroup_gb"] = int(_read(f)) / 1e9
                 break
         info["tmp_free_gb"] = shutil.disk_usage(SPILL if os.path.isdir(SPILL) else "/tmp").free / 1e9
     except Exception as e:
@@ -74,7 +79,7 @@ def snapshot(name, root="/hf/hub"):
     rd = f"{root}/models--{name.replace('/', '--')}"
     ref = f"{rd}/refs/main"
     if os.path.exists(ref):
-        d = f"{rd}/snapshots/{open(ref).read().strip()}"
+        d = f"{rd}/snapshots/{_read(ref).strip()}"
         if os.path.exists(f"{d}/config.json"):
             return d
     for h in sorted(os.listdir(f"{rd}/snapshots")):
@@ -271,8 +276,10 @@ def gate(a):
     def save():
         res["t_total_s"] = time.time() - t0
         res["log"] = LOG[-400:]
-        json.dump(res, open(out_path, "w"), indent=1, default=str)
-        open(out_path.replace(".json", "") + ".log.txt", "w").write("\n".join(LOG) + "\n")
+        with open(out_path, "w") as f:
+            json.dump(res, f, indent=1, default=str)
+        with open(out_path.replace(".json", "") + ".log.txt", "w") as f:
+            f.write("\n".join(LOG) + "\n")
         if a.commit:
             try:
                 import modal
