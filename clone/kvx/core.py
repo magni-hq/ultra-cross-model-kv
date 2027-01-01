@@ -65,6 +65,22 @@ def ckw(c):
     return {CACHE_KW: c}
 
 
+def call_cache(kwargs):
+    """The cache a model call was given: the first non-None of `cache` / `past_key_values` (callers pass either
+    name; an explicit `cache=None` must not hide a `past_key_values` object)."""
+    for k in (CACHE_KW, "cache", "past_key_values"):
+        c = kwargs.get(k)
+        if c is not None:
+            return c
+    return None
+
+
+def out_cache(out):
+    """The cache on a model output: the `cache` field once transformers renamed it (5.26), else past_key_values."""
+    c = getattr(out, "cache", None)
+    return c if c is not None else getattr(out, "past_key_values", None)
+
+
 def cache_layers(pkv):
     if hasattr(pkv, "layers"):
         return [(l.keys, l.values) for l in pkv.layers]
@@ -339,12 +355,12 @@ def place_on(model, dev_model, dev_io):
         for k, v in list(kwargs.items()):
             if torch.is_tensor(v):
                 kwargs[k] = v.to(dev_model)
-        _move_cache(kwargs.get(CACHE_KW, kwargs.get("past_key_values")), dev_model)
+        _move_cache(call_cache(kwargs), dev_model)
         return args, kwargs
 
     def post(mod, args, kwargs, out):
         out.logits = out.logits.to(dev_io)
-        _move_cache(out.past_key_values, dev_io)
+        _move_cache(out_cache(out), dev_io)
         return out
 
     model.register_forward_pre_hook(pre, with_kwargs=True)
