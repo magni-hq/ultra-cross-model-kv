@@ -516,7 +516,7 @@ class CrossModelConnector(KVConnectorBase_V1):
         T = len(ids)
         c_s, s_s = self.cs[:T].to(torch.bfloat16), self.ss[:T].to(torch.bfloat16)
         pre = lean is not None  # lay holds PRE-RoPE keys: nothing to unrope downstream
-        lay = lay_pre if pre else core.cache_layers(out.past_key_values)
+        lay = lay_pre if pre else core.cache_layers(core.out_cache(out))
         del out
         unr = (lambda k_, c_, s_: k_) if pre else core.unrope
         if idx is not None and pre:

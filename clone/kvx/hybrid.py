@@ -53,7 +53,8 @@ class Dec:
         cap = getattr(self.cfg, "final_logit_softcapping", None)
         if cap:
             logits = torch.tanh(logits / cap) * cap
-        return logits, out.past_key_values
+        from .core import out_cache
+        return logits, out_cache(out)
 
 
 def load(name, dtype=torch.bfloat16, attn="sdpa", path=None, device_map=None, max_memory=None):

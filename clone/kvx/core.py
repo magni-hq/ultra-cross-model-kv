@@ -106,7 +106,7 @@ def capture_kv(model, ids, cos, sin, hidden=False):
                 output_hidden_states=hidden)
     ks, vs = [], []
     T = ids.shape[1]
-    for l, (k, v) in enumerate(cache_layers(out.past_key_values)):
+    for l, (k, v) in enumerate(cache_layers(out_cache(out))):
         c, s_ = _cs(cos, sin, l, T)
         ks.append(unrope(k.float(), c, s_).to(torch.bfloat16))
         vs.append(v)

@@ -42,7 +42,7 @@ def time_arms(P, ids, maps_key=None, warm=20, reps=50):
     res = {}
     res["native_prefill"] = _p50(lambda: T(input_ids=ids, logits_to_keep=1), warm, reps)
     out = S(input_ids=ids[:, :N - 1], **core.ckw(DynamicCache()), use_cache=True, logits_to_keep=1)
-    src_layers = core.cache_layers(out.past_key_values)  # resident source cache (post-RoPE, bf16)
+    src_layers = core.cache_layers(core.out_cache(out))  # resident source cache (post-RoPE, bf16)
 
     def direct():
         c = DynamicCache()

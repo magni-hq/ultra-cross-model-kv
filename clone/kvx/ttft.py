@@ -31,7 +31,7 @@ def map_cache_fast(S, maps_k, maps_v, ids, cs, ss, ct, st, kw, H):
     T = ids.shape[1]
     c_s, s_s = cs[:T].to(torch.bfloat16), ss[:T].to(torch.bfloat16)
     ks, vs = [], []
-    for k, v in core.cache_layers(out.past_key_values):
+    for k, v in core.cache_layers(core.out_cache(out)):
         ks.append(core.unrope(k, c_s, s_s))  # [1, H, T, D]
         vs.append(v)
     # [T, Ls, H*D]
@@ -59,7 +59,7 @@ def map_cache_dense(S, Wk, bk, Wv, bv, Hs_, ids, cs, ss, ct, st, kw, H, D):
     out = S(input_ids=ids, use_cache=True, logits_to_keep=1)
     T = ids.shape[1]
     c_s, s_s = cs[:T].to(torch.bfloat16), ss[:T].to(torch.bfloat16)
-    lay = core.cache_layers(out.past_key_values)
+    lay = core.cache_layers(core.out_cache(out))
     Xk = torch.cat([core.unrope(k, c_s, s_s)[0].transpose(0, 1).reshape(T, -1) for k, _ in lay], 1)
     Xv = torch.cat([v[0].transpose(0, 1).reshape(T, -1) for _, v in lay], 1)
     Yk = torch.addmm(bk, Xk, Wk).view(T, -1, H, D)  # [T, Lt, H, D]
@@ -84,7 +84,7 @@ def map_cache_blocks(S, maps_k, maps_v, ids, cs, ss, ct, st, kw, H, D):
     out = S(input_ids=ids, use_cache=True, logits_to_keep=1)
     T = ids.shape[1]
     c_s, s_s = cs[:T].to(torch.bfloat16), ss[:T].to(torch.bfloat16)
-    lay = core.cache_layers(out.past_key_values)
+    lay = core.cache_layers(core.out_cache(out))
     Xk = torch.cat([core.unrope(k, c_s, s_s)[0].transpose(0, 1).reshape(T, -1) for k, _ in lay], 1)
     Xv = torch.cat([v[0].transpose(0, 1).reshape(T, -1) for _, v in lay], 1)
     ds = Xk.shape[1] // len(lay)
@@ -186,7 +186,7 @@ def main():
             Wk, bk, Wv, bv, kwt = dense
             ids_p = ids[:, :P]
             o = S(input_ids=ids_p, use_cache=True, logits_to_keep=1)
-            lay = core.cache_layers(o.past_key_values)
+            lay = core.cache_layers(core.out_cache(o))
             c_s, s_s = cs[:P].to(torch.bfloat16), ss[:P].to(torch.bfloat16)
             def unrope_cat():
                 return (torch.cat([core.unrope(k, c_s, s_s)[0].transpose(0, 1).reshape(P, -1) for k, _ in lay], 1),

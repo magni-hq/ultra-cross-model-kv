@@ -27,7 +27,7 @@ def run_pair(src, tgt, out="", models=None, **_):
         Kn, Vn = P.native(pre)
         Ks, Vs = P.src_kv(pre)
         out_d = T(input_ids=pre, use_cache=True)
-        kd, vd = core.cache_layers(out_d.past_key_values)[0]
+        kd, vd = core.cache_layers(core.out_cache(out_d))[0]
         c0, s0 = core._cs(P.ct, P.st, 0, pre.shape[1])
         k0 = core.unrope(kd.float(), c0, s0)
         nat = mc128.score_choices(P, c, es, None)
