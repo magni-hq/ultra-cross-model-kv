@@ -151,7 +151,7 @@ def run(n_calib: int, k: int, stride: int, n_eval: int, needles: str, frozen_map
                     if int(nxt) in (tok.eos_token_id, tok.convert_tokens_to_ids("<|im_end|>")):
                         break
                     gen.append(int(nxt))
-                    o = T(input_ids=nxt[:, None], **core.ckw(o.past_key_values), use_cache=True)
+                    o = T(input_ids=nxt[:, None], **core.ckw(core.out_cache(o)), use_cache=True)
                 reply = tok.decode(gen)
                 word = r["answer"].split("-")[0]
                 ok = r["answer"] in reply

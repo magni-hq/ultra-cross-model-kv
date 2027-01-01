@@ -451,3 +451,114 @@ def test_mem_without_cgroup_files(tmp_path, monkeypatch):
     monkeypatch.setattr(glm_gate, "CGROUP_MEM", (str(tmp_path / "a"), str(tmp_path / "b")))
     info = glm_gate.mem("t")
     assert "err" not in info and "cgroup_gb" not in info
+
+
+# ---------------------------------------------------------------- mgate2 l.236087: raw output caches, hooks, defaults
+
+class _InnerRaw(torch.nn.Module):
+    """Inner model returning `make(c)` as its output, c being the cache it was called with (no wrapping)."""
+
+    def __init__(self, make):
+        super().__init__()
+        self.make = make
+
+    def forward(self, input_ids=None, **kw):
+        return self.make(core.call_cache(kw), torch.ones(1, input_ids.shape[1], 4))
+
+
+def _textlm_raw(make):
+    lm, _ = _textlm(_OutPkv)
+    lm.model = _InnerRaw(make)
+    return lm
+
+
+def test_textlm_non_dataclass_output_prefers_set_cache():
+    a, b = object(), object()
+    lm = _textlm_raw(lambda c, h: SimpleNamespace(last_hidden_state=h, cache=a, past_key_values=b))
+    out = lm(input_ids=torch.ones(1, 2, dtype=torch.long))
+    assert out.cache is a and out.past_key_values is a
+
+
+def test_textlm_cache_dataclass_none_stays_none():
+    lm = _textlm_raw(lambda c, h: _OutCacheStrict(last_hidden_state=h, cache=None))
+    out = lm(input_ids=torch.ones(1, 2, dtype=torch.long))
+    assert out.cache is None and out.past_key_values is None
+
+
+@pytest.mark.parametrize("out_cls", [_OutCache, _OutCacheStrict, _OutPkv])
+def test_textlm_returns_raw_falsy_cache(out_cls):
+    f = "cache" if "cache" in out_cls.__dataclass_fields__ else "past_key_values"
+    lm = _textlm_raw(lambda c, h: out_cls(last_hidden_state=h, **{f: c}))
+    for c in _falsy_caches():
+        out = lm(input_ids=torch.ones(1, 2, dtype=torch.long), **core.ckw(c))
+        assert out.cache is c and out.past_key_values is c
+
+
+def test_textlm_non_dataclass_output_falsy_cache_field_none():
+    for c in _falsy_caches():
+        lm = _textlm_raw(lambda _c, h: SimpleNamespace(last_hidden_state=h, cache=None, past_key_values=c))
+        assert lm(input_ids=torch.ones(1, 2, dtype=torch.long)).cache is c
+
+
+def test_out_cache_cache_dataclass_returns_field_as_is():
+    for c in _falsy_caches() + [None, object()]:
+        assert core.out_cache(_OutCacheStrict(cache=c)) is c
+
+
+class _EchoStrict(torch.nn.Module):
+    """Returns a 5.26 style output dataclass carrying `value` in its cache field (alias read raises)."""
+
+    def __init__(self, value):
+        super().__init__()
+        self.value = value
+
+    def forward(self, input_ids=None, **kw):
+        o = _OutCacheStrict(cache=self.value)
+        o.logits = input_ids.float()
+        return o
+
+
+@pytest.mark.parametrize("value", ["none", "falsy", "obj"])
+def test_place_on_post_hook_cache_dataclass(monkeypatch, value):
+    v = {"none": None, "falsy": _Falsy(), "obj": object()}[value]
+    moved = []
+    monkeypatch.setattr(core, "_move_cache", lambda c, dev: moved.append((c, str(dev))))
+    core.place_on(_EchoStrict(v), "cpu", "meta")(input_ids=torch.ones(1, 2, dtype=torch.long))
+    assert len(moved) == 2 and moved[1][0] is v and moved[1][1] == "meta"
+
+
+@pytest.mark.parametrize("kw", ["cache", "past_key_values"])
+def test_place_on_pre_hook_both_kwargs_installed_name_wins(monkeypatch, kw):
+    monkeypatch.setattr(core, "CACHE_KW", kw)
+    moved = []
+    monkeypatch.setattr(core, "_move_cache", lambda c, dev: moved.append((c, str(dev))))
+    a, b = object(), object()
+    core.place_on(_Echo("cache"), "cpu", "meta")(input_ids=torch.ones(1, 2, dtype=torch.long), cache=a, past_key_values=b)
+    want = a if kw == "cache" else b
+    assert moved[0][0] is want and moved[0][1] == "cpu"
+
+
+def test_snapshot_follows_ref_not_listing(tmp_path):
+    rd = _hub(tmp_path)
+    (rd / "snapshots" / "aaa" / "config.json").write_text("{}")  # listing alone would pick aaa
+    assert glm_gate.snapshot("org/m", root=str(tmp_path)) == f"{rd}/snapshots/bbb"
+
+
+def test_snapshot_ref_without_config_falls_back(tmp_path):
+    rd = _hub(tmp_path)
+    (rd / "refs" / "main").write_text("aaa\n")  # aaa has no config.json
+    assert glm_gate.snapshot("org/m", root=str(tmp_path)) == f"{rd}/snapshots/bbb"
+
+
+def test_cgroup_mem_default_paths():
+    assert glm_gate.CGROUP_MEM == ("/sys/fs/cgroup/memory.current",  # cgroup v2
+                                   "/sys/fs/cgroup/memory/memory.usage_in_bytes")  # cgroup v1
+
+
+def test_mem_unpatched_reports_host_cgroup():
+    info = glm_gate.mem("t")
+    assert "err" not in info, info
+    present = [f for f in glm_gate.CGROUP_MEM if __import__("os").path.exists(f)]
+    assert ("cgroup_gb" in info) == bool(present)
+    if present:
+        assert isinstance(info["cgroup_gb"], float) and info["cgroup_gb"] > 0
